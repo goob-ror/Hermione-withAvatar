@@ -35,7 +35,8 @@ from collections import OrderedDict
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-VOICE_DIR = os.path.join(ROOT, "tools", "voxcpm", "voice")
+# HERMIONE_VOICE_HOME (set by the app): the voice environment; else the project layout.
+VOICE_DIR = os.path.join(os.environ.get("HERMIONE_VOICE_HOME") or os.path.join(ROOT, "tools", "voxcpm"), "voice")
 # One reference clip per language. Every line is spoken as a continuation of its
 # language's clip, so it inherits that clip's accent, pace and tone — English
 # never picks up an Indonesian accent (and vice versa). English is the default.

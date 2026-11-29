@@ -1,6 +1,7 @@
 import fs from 'fs'
 import os from 'os'
 import path from 'path'
+import { appDir } from '@/lib/appPaths'
 import { capabilitiesDir, loadCapabilities, ownSkillsDir, updateCapabilities } from './store'
 
 /**
@@ -33,7 +34,7 @@ export interface Skill {
 
 export const proposedDir = () => path.join(capabilitiesDir(), 'proposed')
 /** The starter skills shipped in the repo. */
-export const builtinSkillsDir = () => path.join(process.cwd(), 'capabilities', 'skills')
+export const builtinSkillsDir = () => path.join(appDir(), 'capabilities', 'skills')
 export const CLAUDE_SKILLS_DIR = path.join(os.homedir(), '.claude', 'skills')
 const NAME = /^[a-z0-9][a-z0-9-]{1,48}$/
 const MAX_SKILL_CHARS = 40_000

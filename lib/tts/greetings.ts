@@ -1,6 +1,7 @@
 import crypto from 'crypto'
 import fs from 'fs'
 import path from 'path'
+import { voiceHome } from '@/lib/appPaths'
 import { configDir } from '@/lib/agent/providers'
 import { voxHealth } from './voxcpm'
 import { speak } from './speech'
@@ -53,7 +54,7 @@ interface Index {
 /** Hermione's English reference clip: replacing it changes her voice. */
 function voiceRefStamp(): string {
   try {
-    const st = fs.statSync(path.join(process.cwd(), 'tools', 'voxcpm', 'voice', 'reference-en.wav'))
+    const st = fs.statSync(path.join(voiceHome(), 'voice', 'reference-en.wav'))
     return `${st.size}-${Math.round(st.mtimeMs)}`
   } catch {
     return 'none'

@@ -1,6 +1,7 @@
 import { spawn, spawnSync, type ChildProcess } from 'child_process'
 import { existsSync } from 'fs'
 import { join } from 'path'
+import { appDir, voiceHome } from '@/lib/appPaths'
 
 /**
  * Hermione's voice: VoxCPM2 running as a local service
@@ -14,9 +15,11 @@ import { join } from 'path'
 
 const PORT = Number(process.env.VOXCPM_PORT) || 8765
 const BASE = `http://127.0.0.1:${PORT}`
-const ROOT = process.cwd()
-const PYTHON = join(ROOT, 'tools', 'voxcpm', '.venv', process.platform === 'win32' ? 'Scripts/python.exe' : 'bin/python')
-const SCRIPT = join(ROOT, 'scripts', 'voxcpm_server.py')
+// Voice environment and service script (lib/appPaths.ts: the project folder unless the desktop app says otherwise).
+const VOICE_HOME = voiceHome()
+const ROOT = VOICE_HOME
+const PYTHON = join(VOICE_HOME, '.venv', process.platform === 'win32' ? 'Scripts/python.exe' : 'bin/python')
+const SCRIPT = join(appDir(), 'scripts', 'voxcpm_server.py')
 
 /** off = not installed; idle = installed but not running (starts on demand). */
 export type VoxState = 'off' | 'idle' | 'starting' | 'ready' | 'failed'
@@ -122,7 +125,8 @@ export async function ensureVox(): Promise<void> {
     windowsHide: true,
     env: {
       ...process.env,
-      HF_HOME: join(ROOT, 'tools', 'voxcpm', 'hf'),
+      HF_HOME: join(VOICE_HOME, 'hf'),
+      HERMIONE_VOICE_HOME: VOICE_HOME,
       HF_HUB_OFFLINE: '1',
       PYTHONIOENCODING: 'utf-8',
       PYTHONUNBUFFERED: '1',

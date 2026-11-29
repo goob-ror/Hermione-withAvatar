@@ -1,5 +1,12 @@
 /** @type {import('next').NextConfig} */
 const nextConfig = {
+  // The self-contained desktop app ships a standalone server (scripts/desktop-pack.mjs
+  // sets this); dev and `next start` keep the normal output.
+  // WARNING: because her file tools open runtime paths, Next traces the WHOLE project
+  // into .next/standalone — .env, .git and .hermione (API keys) included. Never ship
+  // that folder as is: the packer copies only a whitelist (server.js, node_modules,
+  // .next/server, .next/static, public).
+  ...(process.env.HERMIONE_STANDALONE === '1' ? { output: 'standalone' } : {}),
   images: {
     unoptimized: true,
   },
