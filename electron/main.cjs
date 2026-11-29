@@ -1,10 +1,13 @@
 /**
- * Hermione desktop app.
+ * Hermione desktop app. Two ways to run:
  *
- * Runs Hermione's production server (next start) as a child process, with
- * Electron's own Node, from her project folder — so .hermione/ (sessions,
- * providers, memories), tools/voxcpm (the voice) and capabilities/ stay
- * exactly where they are — and shows it in a native window.
+ *  - Installed (self-contained): her server ships inside the app
+ *    (resources/server, a Next standalone build) and runs with Electron's own
+ *    Node. Data in %APPDATA%\Hermione\data (imported once from the project
+ *    folder recorded at packaging), default workspace Documents\Hermione, voice
+ *    environment in %LOCALAPPDATA%\Hermioneoice or the project's tools/voxcpm.
+ *  - From the project (`pnpm desktop`): `next start` in the project folder, so
+ *    .hermione/, tools/voxcpm and capabilities/ stay exactly where they are.
  *
  *  - Splash while the server starts; builds first if the build is missing or
  *    older than the source (so edits Hermione makes to herself show up).
@@ -45,6 +48,55 @@ function hermioneHome() {
 }
 
 const HOME = hermioneHome()
+
+/* Self-contained (installed) mode ------------------------------------- */
+const RESOURCES = process.resourcesPath || ''
+const BUNDLED_SERVER = path.join(RESOURCES, 'server', 'server.js')
+const SELF_CONTAINED = app.isPackaged && fs.existsSync(BUNDLED_SERVER)
+/** The project folder recorded at packaging, if it is still on this PC (data import, voice reuse). */
+const PROJECT_HOME = fs.existsSync(path.join(HOME, 'package.json')) && fs.existsSync(path.join(HOME, '.hermione')) ? HOME : null
+const DATA_DIR = path.join(app.getPath('userData'), 'data')
+const WORKSPACE_DIR = path.join(app.getPath('documents'), 'Hermione')
+const APP_DIR = path.join(RESOURCES, 'app')
+
+/** Her voice environment: an explicit one, the installed one, else the project's (no second 10 GB download). */
+function voiceHome() {
+  if (process.env.HERMIONE_VOICE_HOME) return path.resolve(process.env.HERMIONE_VOICE_HOME)
+  const installed = path.join(process.env.LOCALAPPDATA || app.getPath('userData'), 'Hermione', 'voice')
+  const hasVenv = (dir) => fs.existsSync(path.join(dir, '.venv', process.platform === 'win32' ? 'Scripts/python.exe' : 'bin/python'))
+  if (hasVenv(installed)) return installed
+  if (PROJECT_HOME && hasVenv(path.join(PROJECT_HOME, 'tools', 'voxcpm'))) return path.join(PROJECT_HOME, 'tools', 'voxcpm')
+  return installed
+}
+
+/** Runtime caches that are recreated on their own (and often locked): not imported. */
+const SKIP_ON_IMPORT = new Set(['preview-profile', 'chrome-profile'])
+
+/**
+ * First launch of the installed app: bring over chats, providers, memories,
+ * permissions and capabilities from the project folder. Never overwrites.
+ */
+async function importProjectData() {
+  // providers.json is copied LAST, so an interrupted import simply resumes next launch.
+  if (!PROJECT_HOME || fs.existsSync(path.join(DATA_DIR, 'providers.json'))) return
+  const from = path.join(PROJECT_HOME, '.hermione')
+  fs.mkdirSync(DATA_DIR, { recursive: true })
+  const names = fs
+    .readdirSync(from)
+    .filter((n) => !SKIP_ON_IMPORT.has(n))
+    .sort((a, b) => (a === 'providers.json') - (b === 'providers.json'))
+  for (let i = 0; i < names.length; i++) {
+    splashStatus(`Bringing over your chats and settings… (${i + 1}/${names.length})`)
+    try {
+      // Async: thousands of files must not freeze the app (Windows closes "not responding" apps).
+      await fs.promises.cp(path.join(from, names[i]), path.join(DATA_DIR, names[i]), { recursive: true, errorOnExist: false, force: false })
+    } catch (err) {
+      log(`import: skipped ${names[i]}: ${err?.message || err}`)
+    }
+  }
+  fs.writeFileSync(path.join(DATA_DIR, 'imported-from.txt'), `${from}\n${new Date().toISOString()}\n`)
+  log(`imported data from ${from}`)
+}
 // Window / tray icon, shipped inside the app.
 const ICON = path.join(__dirname, 'icon.png')
 const LOG_DIR = path.join(app.getPath('userData'), 'logs')
@@ -191,6 +243,7 @@ async function waitForServer(url, child, timeoutMs = 120_000) {
 }
 
 async function startServer() {
+  if (SELF_CONTAINED) return startBundledServer()
   if (!fs.existsSync(NEXT_BIN())) {
     throw new Error(`Hermione's packages aren't installed in ${HOME}.\nRun "pnpm install" there once, then start Hermione again.`)
   }
@@ -210,12 +263,46 @@ async function startServer() {
     },
   })
   log(`server pid ${server.pid} on ${serverUrl} (home ${HOME})`)
-  server.stdout.on('data', (b) => log(b.toString().trimEnd()))
-  server.stderr.on('data', (b) => log(b.toString().trimEnd()))
-  const started = server
-  server.on('exit', (code) => {
+  watchServer(server)
+  await waitForServer(serverUrl, server)
+}
+
+/** Installed app: the server that ships inside it (Next standalone). */
+async function startBundledServer() {
+  await importProjectData()
+  fs.mkdirSync(WORKSPACE_DIR, { recursive: true })
+  splashStatus('Starting Hermione…')
+  const port = await pickPort()
+  serverUrl = `http://127.0.0.1:${port}`
+  const voice = voiceHome()
+  server = nodeSpawn([BUNDLED_SERVER], {
+    cwd: path.dirname(BUNDLED_SERVER),
+    stdio: ['ignore', 'pipe', 'pipe'],
+    env: {
+      NODE_ENV: 'production',
+      PORT: String(port),
+      HOSTNAME: '127.0.0.1',
+      HERMIONE_DESKTOP: '1',
+      HERMIONE_DESKTOP_PID: String(process.pid),
+      HERMIONE_ACCESS_TOKEN: ACCESS_TOKEN,
+      HERMIONE_CONFIG_DIR: DATA_DIR,
+      AGENT_ROOT: WORKSPACE_DIR,
+      HERMIONE_APP_DIR: APP_DIR,
+      HERMIONE_VOICE_HOME: voice,
+    },
+  })
+  log(`bundled server pid ${server.pid} on ${serverUrl} (data ${DATA_DIR}, workspace ${WORKSPACE_DIR}, voice ${voice})`)
+  watchServer(server)
+  await waitForServer(serverUrl, server)
+}
+
+/** Log a server's output and offer a restart if it stops unexpectedly. */
+function watchServer(child) {
+  child.stdout.on('data', (b) => log(b.toString().trimEnd()))
+  child.stderr.on('data', (b) => log(b.toString().trimEnd()))
+  child.on('exit', (code) => {
     log(`server exited (${code})`)
-    if (!quitting && server === started) {
+    if (!quitting && server === child) {
       server = null
       dialog
         .showMessageBox({
@@ -228,7 +315,6 @@ async function startServer() {
         .then(({ response }) => (response === 0 ? restartServer() : quit()))
     }
   })
-  await waitForServer(serverUrl, server)
 }
 
 /** Stop the server and everything it started (the voice service included). */
@@ -407,8 +493,11 @@ function onWindowShown() {
 
 /**
  * Windows' own "is a fullscreen app running" signal (SHQueryUserNotificationState):
- * 2 = busy / fullscreen, 3 = Direct3D fullscreen (games). One small PowerShell
- * loop reports it every 10 s and exits by itself if the app is gone.
+ * 3 = exclusive Direct3D fullscreen (a game) → pause. 2 = busy / borderless
+ * fullscreen: games often run like that, but so does a fullscreen video in a
+ * browser — so 2 pauses only when the GPU is actually short of memory
+ * (nvidia-smi). One small PowerShell loop reports "state freeMB" every 10 s
+ * and exits by itself if the app is gone.
  */
 function watchFullscreenApps() {
   if (process.platform !== 'win32' || process.env.HERMIONE_GAME_PAUSE === 'off') return
@@ -418,7 +507,9 @@ Add-Type -Namespace HermioneWin -Name Shell -MemberDefinition '[DllImport("shell
 while ($true) {
   if (-not (Get-Process -Id ${process.pid} -ErrorAction SilentlyContinue)) { exit }
   $s = 0; [void][HermioneWin.Shell]::SHQueryUserNotificationState([ref]$s)
-  [Console]::Out.WriteLine($s); [Console]::Out.Flush()
+  $free = -1
+  if ($s -eq 2) { try { $free = [int]((& nvidia-smi --query-gpu=memory.free --format=csv,noheader,nounits 2>$null | Select-Object -First 1).Trim()) } catch { $free = -1 } }
+  [Console]::Out.WriteLine("$s $free"); [Console]::Out.Flush()
   Start-Sleep -Seconds 10
 }`
   stateWatcher = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', script], {
@@ -430,17 +521,21 @@ while ($true) {
     buf += b.toString()
     let i
     while ((i = buf.indexOf('\n')) >= 0) {
-      const state = Number(buf.slice(0, i).trim())
+      const [state, freeMb] = buf.slice(0, i).trim().split(/\s+/).map(Number)
       buf = buf.slice(i + 1)
-      if (Number.isFinite(state)) onUserState(state)
+      if (Number.isFinite(state)) onUserState(state, Number.isFinite(freeMb) ? freeMb : -1)
     }
   })
 }
 
-function onUserState(state) {
+/** Below this much free VRAM, a borderless-fullscreen app counts as a game that needs the GPU. */
+const GAME_FREE_VRAM_MB = 600
+
+function onUserState(state, freeMb = -1) {
   // Her own window in fullscreen is not a game.
   const ours = mainWindow && !mainWindow.isDestroyed() && mainWindow.isFocused()
-  const fullscreen = (state === 2 || state === 3) && !ours
+  const gpuShort = freeMb >= 0 && freeMb < GAME_FREE_VRAM_MB
+  const fullscreen = !ours && (state === 3 || (state === 2 && gpuShort))
   if (fullscreen) {
     fullscreenSince ||= Date.now()
     if (!pausedForGame && Date.now() - fullscreenSince >= GAME_AFTER_MS) {

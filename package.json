@@ -87,6 +87,14 @@
       {
         "from": "electron/hermione-home.json",
         "to": "hermione-home.json"
+      },
+      {
+        "from": "dist-desktop/bundle/server",
+        "to": "server"
+      },
+      {
+        "from": "dist-desktop/bundle/app",
+        "to": "app"
       }
     ],
     "npmRebuild": false,
@@ -105,6 +113,7 @@
       "createDesktopShortcut": true,
       "createStartMenuShortcut": true,
       "shortcutName": "Hermione"
-    }
+    },
+    "afterPack": "scripts/after-pack.cjs"
   }
 }

@@ -122,9 +122,18 @@ corepack pnpm desktop:pack       # build dist-desktop/win-unpacked/Hermione.exe
 corepack pnpm desktop:installer  # also build dist-desktop/Hermione Setup <version>.exe
 ```
 
-The app runs Hermione's production server from **this folder**, so sessions, providers,
-memories and the VoxCPM voice stay where they are (move the folder → rebuild the exe, or set
-`HERMIONE_HOME`). It rebuilds by itself when the source is newer than the last build.
+The packaged app is **self-contained**: it carries her server (≈500 MB) and runs it with its own Node.
+
+- Data: `%APPDATA%\Hermione\data`. On first launch it is copied once from this project's `.hermione`
+  (chats, providers, memories, permissions, capabilities — browser profiles are recreated, not copied);
+  the project folder is never changed. Her default workspace is `Documents\Hermione`.
+- Voice: `%LOCALAPPDATA%\Hermione\voice` if set up there, else this project's `tools/voxcpm` is reused
+  (`HERMIONE_VOICE_HOME` to choose). Without either she runs without her own voice.
+- Packaging copies only a whitelist out of Next's standalone build (which traces the whole project,
+  `.env` and API keys included), completes the packages from the pnpm store, and refuses to package
+  if any of your secret values appears in the bundle.
+
+`pnpm desktop` (from the project) still runs `next start` here and rebuilds when the source is newer.
 
 - Closing the window keeps her in the tray so the voice model stays loaded; tray → **Quit** stops everything.
 - **Ctrl+Alt+H** shows / hides her from anywhere.
