@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<!-- The video: size, frame rate and length (seconds). poster = the thumbnail moment. -->
+<meta name="video" content="width=1920, height=1080, fps=30, duration=12, poster=8">
+<title>Template</title>
+<style>
+  /* ---------- Design tokens: change these first ---------- */
+  :root {
+    --bg: #0f0e13;
+    --ink: #f4eee5;
+    --muted: #9d96a0;
+    --accent: #e7c78d;
+    --font: 'Segoe UI', 'Helvetica Neue', Arial, system-ui, sans-serif;
+    --ease-out: cubic-bezier(0.16, 1, 0.3, 1);     /* entrances: fast start, soft landing */
+    --ease-in: cubic-bezier(0.7, 0, 0.84, 0);      /* exits: slow start, quick leave */
+    --ease-inout: cubic-bezier(0.65, 0, 0.35, 1);  /* moves from A to B */
+    --margin: 120px;                               /* safe area: keep text inside it */
+  }
+
+  /* ---------- Stage: exactly the video size, nothing scrolls ---------- */
+  html, body { margin: 0; width: 100vw; height: 100vh; overflow: hidden; background: var(--bg); color: var(--ink); font-family: var(--font); }
+  .scene { position: absolute; inset: 0; padding: var(--margin); box-sizing: border-box; display: flex; flex-direction: column; justify-content: center; gap: 28px; visibility: hidden;
+           /* visible from --in to --out (fill none: hidden before and after) */
+           animation: show calc(var(--out) - var(--in)) linear var(--in); }
+  @keyframes show { from, to { visibility: visible; } }
+
+  /* ---------- Reusable moves. --d = delay inside the scene ---------- */
+  /* Enter at --in + --d; leave just before the scene ends. */
+  .rise  { animation: rise 0.8s var(--ease-out) calc(var(--in) + var(--d, 0s)) both, leave 0.35s var(--ease-in) calc(var(--out) - 0.35s) forwards; }
+  .fade  { animation: fade 0.6s ease-out calc(var(--in) + var(--d, 0s)) both, leave 0.35s var(--ease-in) calc(var(--out) - 0.35s) forwards; }
+  .wipe  { animation: wipe 0.9s var(--ease-inout) calc(var(--in) + var(--d, 0s)) both, leave 0.35s var(--ease-in) calc(var(--out) - 0.35s) forwards; }
+  .pop   { animation: pop 0.6s cubic-bezier(0.34, 1.56, 0.64, 1) calc(var(--in) + var(--d, 0s)) both, leave 0.35s var(--ease-in) calc(var(--out) - 0.35s) forwards; }
+  @keyframes rise  { from { opacity: 0; transform: translateY(48px); } to { opacity: 1; transform: none; } }
+  @keyframes fade  { from { opacity: 0; } to { opacity: 1; } }
+  @keyframes wipe  { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0 0 0 0); } }
+  @keyframes pop   { from { opacity: 0; transform: scale(0.6); } to { opacity: 1; transform: none; } }
+  @keyframes leave { to { opacity: 0; transform: translateY(-24px); } }
+  /* The end card stays: no exit animation in the last scene. */
+  .scene.last .rise { animation-name: rise, none; }
+  .scene.last .fade { animation-name: fade, none; }
+  .scene.last .wipe { animation-name: wipe, none; }
+  .scene.last .pop  { animation-name: pop, none; }
+
+  /* ---------- Type ---------- */
+  .kicker { font-size: 34px; letter-spacing: 0.2em; text-transform: uppercase; color: var(--accent); font-weight: 600; }
+  h1 { font-size: 132px; line-height: 1.02; margin: 0; font-weight: 800; letter-spacing: -0.02em; }
+  h2 { font-size: 88px; line-height: 1.08; margin: 0; font-weight: 750; }
+  p  { font-size: 44px; line-height: 1.35; margin: 0; color: var(--muted); max-width: 1300px; }
+  .rule { height: 10px; width: 520px; background: var(--accent); border-radius: 5px; }
+  ul { list-style: none; padding: 0; margin: 0; display: grid; gap: 26px; }
+  li { font-size: 56px; display: flex; align-items: center; gap: 28px; }
+  li::before { content: ''; flex: none; width: 20px; height: 20px; border-radius: 50%; background: var(--accent); }
+
+  /* Scene 3: a counter and bars, driven by renderFrame(t) below */
+  .stat { display: flex; align-items: flex-end; gap: 80px; }
+  .big { font-size: 220px; font-weight: 800; line-height: 0.9; font-variant-numeric: tabular-nums; color: var(--accent); }
+  .bars { display: flex; align-items: flex-end; gap: 26px; height: 360px; }
+  .bars div { width: 90px; background: var(--ink); border-radius: 10px 10px 0 0; height: 0; }
+  svg.line path { fill: none; stroke: var(--accent); stroke-width: 10; stroke-linecap: round; stroke-dasharray: 1; stroke-dashoffset: 1; }
+  .draw { animation: draw 1.6s var(--ease-inout) calc(var(--in) + var(--d, 0s)) both; }
+  @keyframes draw { to { stroke-dashoffset: 0; } }
+</style>
+</head>
+<body>
+
+<!-- Scene 1 (0–3.5 s): title -->
+<section class="scene" style="--in: 0s; --out: 3.5s">
+  <div class="kicker fade" style="--d: 0.2s">Kicker line</div>
+  <h1 class="rise" style="--d: 0.35s">The headline goes here</h1>
+  <div class="rule wipe" style="--d: 0.9s"></div>
+</section>
+
+<!-- Scene 2 (3.5–7 s): three points, staggered by 0.25 s -->
+<section class="scene" style="--in: 3.5s; --out: 7s">
+  <h2 class="rise" style="--d: 0.1s">Three things to know</h2>
+  <ul>
+    <li class="rise" style="--d: 0.5s">First point, a few words</li>
+    <li class="rise" style="--d: 0.75s">Second point, a few words</li>
+    <li class="rise" style="--d: 1s">Third point, a few words</li>
+  </ul>
+</section>
+
+<!-- Scene 3 (7–10 s): a number that counts up, bars that grow, a line that draws -->
+<section class="scene" style="--in: 7s; --out: 10s">
+  <div class="stat">
+    <div>
+      <div class="big fade" id="count" style="--d: 0s">0%</div>
+      <p class="fade" style="--d: 0.3s">What the number means</p>
+    </div>
+    <div class="bars fade" style="--d: 0s"><div></div><div></div><div></div><div></div><div></div></div>
+  </div>
+  <svg class="line" width="1400" height="120" viewBox="0 0 1400 120"><path class="draw" style="--d: 0.4s" pathLength="1" d="M10 100 C 300 100, 400 20, 700 60 S 1100 10, 1390 20" /></svg>
+</section>
+
+<!-- Scene 4 (10–12 s): end card, holds to the last frame -->
+<section class="scene last" style="--in: 10s; --out: 12.1s">
+  <h2 class="pop" style="--d: 0.1s">Call to action</h2>
+  <p class="fade" style="--d: 0.5s">example.com · @handle</p>
+</section>
+
+<script>
+  /* ---------- Helpers ---------- */
+  const clamp = (v, lo = 0, hi = 1) => Math.min(hi, Math.max(lo, v))
+  /** 0 → 1 as t goes from start to start + dur (seconds). */
+  const progress = (t, start, dur) => clamp((t - start) / dur)
+  const easeOutCubic = (x) => 1 - Math.pow(1 - x, 3)
+  const easeInOutCubic = (x) => (x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2)
+  const lerp = (a, b, x) => a + (b - a) * x
+  /** Seeded random numbers: the same video on every render. */
+  let seed = 42
+  const rand = () => ((seed = (seed * 16807) % 2147483647) - 1) / 2147483646
+
+  /* ---------- Anything CSS can't do: called for every frame with t in seconds ---------- */
+  const count = document.getElementById('count')
+  const bars = [...document.querySelectorAll('.bars div')]
+  const values = [0.35, 0.55, 0.48, 0.8, 1]
+  window.renderFrame = (t) => {
+    const p = easeOutCubic(progress(t, 7.2, 1.6))
+    count.textContent = Math.round(lerp(0, 87, p)) + '%'
+    bars.forEach((bar, i) => {
+      const q = easeOutCubic(progress(t, 7.3 + i * 0.12, 0.9))
+      bar.style.height = `${values[i] * 100 * q}%`
+    })
+  }
+</script>
+</body>
+</html>

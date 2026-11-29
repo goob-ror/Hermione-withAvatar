@@ -38,6 +38,7 @@
     "js-yaml": "^4.2.0",
     "live2dcubismcore": "^1.0.2",
     "lucide-react": "^1.16.0",
+    "mp4-muxer": "5.2.1",
     "next": "^16.4.3",
     "pixi-live2d-display": "^0.4.0",
     "pixi.js": "^6.5.10",

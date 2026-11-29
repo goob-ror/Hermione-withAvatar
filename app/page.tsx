@@ -35,6 +35,7 @@ import { ThinkingTrace, type TraceStep } from '@/components/ThinkingTrace'
 import { PlanCard, type PlanItem } from '@/components/PlanCard'
 import { ClipCard, type ClipData } from '@/components/ClipCard'
 import { DocumentCard, DocumentViewer, type DocInfo } from '@/components/DocumentCard'
+import { VideoCard, type VideoInfo } from '@/components/VideoCard'
 import { ChangesCard, type ChangesData } from '@/components/ChangesCard'
 import { Live2DAvatar } from '@/components/Live2DAvatar'
 import { initLive2DPreloader } from '@/lib/live2d/preloader'
@@ -139,6 +140,8 @@ interface Message {
   clips?: ClipData[]
   /** Documents she made this turn (documents skill): cards, PDF in the preview panel. */
   documents?: DocInfo[]
+  /** Videos she rendered this turn (motion-video skill): a player with a download button. */
+  videos?: VideoInfo[]
   /** Files she changed this turn (undoable). */
   changes?: ChangesData
   /** Her task checklist (update_plan). */
@@ -1222,6 +1225,22 @@ export default function Page() {
             { id: event.id, title: event.title, docx: event.docx, pdf: event.pdf, pages: event.pages, thumb: event.thumb },
           ]
           break
+        case 'video_ready':
+          msg.videos = [
+            ...(msg.videos || []).filter((v) => v.video !== event.video),
+            {
+              id: event.id,
+              title: event.title,
+              video: event.video,
+              poster: event.poster,
+              width: event.width,
+              height: event.height,
+              fps: event.fps,
+              duration: event.duration,
+              bytes: event.bytes,
+            },
+          ]
+          break
         case 'clip_ready':
           msg.clips = [
             ...(msg.clips || []).filter((c) => c.id !== event.id),
@@ -1954,6 +1973,9 @@ export default function Page() {
                       }}
                     />
                   ))}
+
+                  {/* Videos she rendered: plays here, Download MP4 */}
+                  {msg.videos?.map((v) => <VideoCard key={v.id} video={v} sessionId={sessionId} />)}
 
                   {/* Files she changed this turn, with Undo */}
                   {msg.changes && (

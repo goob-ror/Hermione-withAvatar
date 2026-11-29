@@ -65,6 +65,8 @@ copy(path.join(root, '.next', 'static'), path.join(server, '.next', 'static'))
 copy(path.join(root, 'public'), path.join(server, 'public'))
 // Files she ships beside the server (HERMIONE_APP_DIR).
 copy(path.join(root, 'capabilities', 'skills'), path.join(bundle, 'app', 'capabilities', 'skills'))
+// The motion-video skill's MP4 muxer (make-video.mjs finds it in server/node_modules).
+copy(path.join(root, 'node_modules', 'mp4-muxer'), path.join(server, 'node_modules', 'mp4-muxer'))
 copy(path.join(root, 'scripts', 'voxcpm_server.py'), path.join(bundle, 'app', 'scripts', 'voxcpm_server.py'))
 // No copy of the project (and its secrets) left lying around.
 rmSync(standalone, { recursive: true, force: true })

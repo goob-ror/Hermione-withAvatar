@@ -130,6 +130,19 @@ export type AgentEvent =
   | { type: 'clip_ready'; id: string; title: string; duration?: number; video: string; note?: string }
   /** A document she made (documents skill): the chat shows a card and opens the PDF in the preview panel. */
   | { type: 'document_ready'; id: string; title: string; docx: string; pdf: string | null; pages: number | null; thumb: string | null }
+  /** A video she rendered (motion-video skill): the chat shows a player with a download button. */
+  | {
+      type: 'video_ready'
+      id: string
+      title: string
+      video: string
+      poster: string | null
+      width: number | null
+      height: number | null
+      fps: number | null
+      duration: number | null
+      bytes: number | null
+    }
   /** Hermione saved (or updated) a memory — the chat shows it with an Undo. */
   | { type: 'memory_saved'; id: string; text: string; created: boolean }
   /** The operator pressed Stop; the run ended without an answer. */

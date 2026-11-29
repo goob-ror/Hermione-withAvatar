@@ -9,6 +9,7 @@ import { exhaustedMark, failoverKey, markExhausted, nextCandidate } from './fail
 import { compactHistory } from './history'
 import { withImagePayloads } from './images'
 import { DOCUMENT_TOOLS, detectDocument } from './documents'
+import { detectVideo } from './videos'
 import { projectInstructionsBlock } from './projectInstructions'
 import { routineAction } from '@/lib/permissions/routine'
 import { turnChanges, turnNumber } from './checkpoints'
@@ -473,11 +474,16 @@ async function executeCall(session: Session, call: ToolCall, native: boolean, em
   pushToolMessage(session, call, output, native, images)
 }
 
-/** A document the documents skill just built: card in the chat, PDF in the preview panel. */
+/**
+ * A document the documents skill just built (card in the chat, PDF in the preview
+ * panel), or a video the motion-video skill rendered (player card in the chat).
+ */
 function announceDocument(tool: string, ok: boolean, output: string, emit: Emit) {
   if (!ok || !DOCUMENT_TOOLS.has(tool)) return
   const doc = detectDocument(output)
-  if (doc) emit({ type: 'document_ready', ...doc })
+  if (doc) return emit({ type: 'document_ready', ...doc })
+  const video = detectVideo(output)
+  if (video) emit({ type: 'video_ready', ...video })
 }
 
 /**

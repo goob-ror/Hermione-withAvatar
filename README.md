@@ -19,6 +19,7 @@ Built on **Next.js 16 + React 19 + TypeScript**, integrating with Google Workspa
 - **Trending in your country**: today's and tomorrow's viral topics from live Google Trends data, one AI call cached for 48 h
 - A content-strategist prompt and a research-only tool set for short-form video work
 - **Clips by [AutoClip](../../Tools/AutoClip)** (your local clipper, connected as an MCP server with `autoclip mcp`): a long video or YouTube link in, ranked, captioned 9:16 clips out, played in the chat (`clip_show`) and attached on the upload page (`clip_upload`). Found at `AUTOCLIP_DIR` or `~/Documents/Projects/Tools/AutoClip` and added as a default connector
+- **Motion videos** (`motion-video` skill): explainers, promos, title sequences, kinetic type and animated charts. She storyboards, designs the scene as an HTML/CSS/JS animation and renders it frame by frame in Chrome/Edge (virtual clock, WebCodecs H.264, no ffmpeg) to an `.mp4`, checks the preview frames herself, and the chat shows a player with **Download MP4**. Silent (no audio track)
 
 ### 🌐 Web Research
 - `web_search`, `web_fetch`, `site_inspect`, `page_open` run **without approval** on the public internet (never localhost / LAN)
@@ -268,7 +269,7 @@ components/
 ├── MemoryBank.tsx           # Memories, notes, lessons
 └── Capabilities.tsx         # Skills, connectors, plugins
 
-capabilities/skills/         # Built-in skills (documents, code review, research…)
+capabilities/skills/         # Built-in skills (documents, motion video, code review, research…)
 electron/                    # Desktop app (main process, splash, icon)
 
 app/api/

@@ -8,7 +8,8 @@ import { loadCapabilities, updateCapabilities } from './store'
  *
  * Installed by default, once (removing one later sticks):
  *   - starter skills shipped in capabilities/skills (research-brief,
- *     debug-systematically, code-review, project-onboarding, short-video-script)
+ *     debug-systematically, code-review, project-onboarding, short-video-script,
+ *     documents, motion-video)
  *   - Context7 and DeepWiki: free, hosted, read-only MCP servers (library docs,
  *     Q&A over GitHub repos) — no key, nothing installed locally
  *   - the open marketplaces (Anthropic's plugins + skills, and any Claude
