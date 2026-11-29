@@ -39,8 +39,16 @@ export function describeTool(tool: string, args: Record<string, any> = {}, done 
       return `${t('Finding', 'Found')} videos about ${quoted(args.query)}`
     case 'video_inspect':
       return `${t('Breaking down', 'Broke down')} a ${/tiktok\.com/i.test(String(args.url)) ? 'TikTok' : 'YouTube'} video`
-    case 'clip_render':
-      return `${t('Making', 'Made')} the clip${args.title ? ` ${quoted(args.title, 50)}` : ''}`
+    case 'clip_show': {
+      const n = Array.isArray(args.clips) ? args.clips.length : 0
+      return `${t('Showing', 'Showed')} ${n === 1 ? 'the clip' : `${n || 'the'} clips`}`
+    }
+    case 'mcp__autoclip__clip_video':
+      return `${t('Clipping', 'Started clipping')} ${/^https?:/i.test(String(args.source)) ? 'the video' : quoted(String(args.source ?? '').split(/[\\/]/).pop(), 40)} with AutoClip`
+    case 'mcp__autoclip__clip_job_status':
+      return `${t('Checking', 'Checked')} the AutoClip job`
+    case 'mcp__autoclip__list_clips':
+      return `${t('Reading', 'Read')} the clips AutoClip picked`
     case 'clip_upload': {
       const where = { youtube: 'YouTube', tiktok: 'TikTok', instagram: 'Instagram' }[String(args.platform)] ?? 'the platform'
       return `${t('Preparing', 'Prepared')} the ${where} upload`
@@ -68,6 +76,30 @@ export function describeTool(tool: string, args: Record<string, any> = {}, done 
       return `${t('Reading', 'Read')} ${file(args.path)}`
     case 'fs_write':
       return `${t('Writing', 'Wrote')} ${file(args.path)}`
+    case 'fs_edit':
+      return `${t('Editing', 'Edited')} ${file(args.path)}`
+    case 'fs_grep':
+      return `${t('Searching', 'Searched')} the code for ${quoted(args.pattern, 40)}`
+    case 'process_start':
+      return `${t('Starting', 'Started')} ${quoted(args.name || args.command, 40)} in the background`
+    case 'process_read':
+      return `${t('Checking', 'Checked')} background process ${args.id ?? ''}`
+    case 'process_input':
+      return `${t('Typing into', 'Typed into')} process ${args.id ?? ''}`
+    case 'process_stop':
+      return `${t('Stopping', 'Stopped')} process ${args.id ?? ''}`
+    case 'process_list':
+      return `${t('Listing', 'Listed')} background processes`
+    case 'git_status':
+      return `${t('Checking', 'Checked')} git status`
+    case 'git_diff':
+      return `${t('Reviewing', 'Reviewed')} the changes`
+    case 'git_log':
+      return `${t('Reading', 'Read')} the git history`
+    case 'git_commit':
+      return `${t('Committing', 'Committed')} ${quoted(String(args.message ?? '').split(/\r?\n/)[0], 50)}`
+    case 'fs_glob':
+      return `${t('Finding', 'Found')} files matching ${quoted(args.pattern, 40)}`
     case 'fs_delete':
       return `${t('Deleting', 'Deleted')} ${file(args.path)}`
     case 'shell_run':

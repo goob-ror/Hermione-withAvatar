@@ -4,7 +4,8 @@ import { useEffect, useState, type ReactNode } from 'react'
 import { Check, ChevronRight, Sparkles, X } from 'lucide-react'
 import { describeTool, formatElapsed, thinkingHeadline } from '@/lib/agent/stepText'
 
-export type TraceStep = { kind: 'thinking'; text: string } | { kind: 'tool'; callId: string }
+/** thinking: her reasoning; note: what she said between tool calls; tool: a tool call. */
+export type TraceStep = { kind: 'thinking'; text: string } | { kind: 'note'; text: string } | { kind: 'tool'; callId: string }
 
 export interface TraceTool {
   callId: string
@@ -40,7 +41,10 @@ export function ThinkingTrace({
   fallbackThinking?: string
   renderTool: (callId: string) => ReactNode
 }) {
-  const [open, setOpen] = useState(false)
+  // Open while she works (a live list of steps), folded once she's done — unless you toggled it.
+  const [choice, setChoice] = useState<boolean | null>(null)
+  const open = choice ?? running
+  const setOpen = (f: (o: boolean) => boolean) => setChoice(f(open))
   const [now, setNow] = useState(() => Date.now())
 
   useEffect(() => {
@@ -63,6 +67,7 @@ export function ThinkingTrace({
     const last = list[list.length - 1]
     if (writing && (!last || last.kind === 'thinking')) headline = 'Writing the answer…'
     else if (!last) headline = 'Thinking…'
+    else if (last.kind === 'note') headline = thinkingHeadline(last.text, 110) || 'Working…'
     else if (last.kind === 'tool') {
       const t = toolById.get(last.callId)
       headline = !t
@@ -71,7 +76,7 @@ export function ThinkingTrace({
           ? 'Waiting for your approval…'
           : t.state === 'running'
             ? `${describeTool(t.tool, t.args)}…`
-            : 'Putting it together…' // the tool finished; she's working on what it returned
+            : lastNote(list) ?? 'Putting it together…' // the tool finished; she's working on what it returned
     } else headline = thinkingHeadline(last.text) || 'Thinking…'
   } else {
     const verb = thought ? 'Thought' : 'Worked'
@@ -93,7 +98,12 @@ export function ThinkingTrace({
       {open && list.length > 0 && (
         <ol className="trace-steps">
           {list.map((s, i) =>
-            s.kind === 'thinking' ? (
+            s.kind === 'note' ? (
+              <li key={i} className="trace-step is-note">
+                <span className="trace-dot" />
+                <p className="trace-note">{s.text}</p>
+              </li>
+            ) : s.kind === 'thinking' ? (
               <li key={i} className="trace-step is-thinking">
                 <span className="trace-dot" />
                 <div>
@@ -111,6 +121,15 @@ export function ThinkingTrace({
       )}
     </div>
   )
+}
+
+/** Her latest commentary, shown while the next step runs. */
+function lastNote(list: TraceStep[]): string | null {
+  for (let i = list.length - 1; i >= 0; i--) {
+    const s = list[i]
+    if (s.kind === 'note') return thinkingHeadline(s.text, 110) || null
+  }
+  return null
 }
 
 function ToolStep({ tool, live, children }: { tool?: TraceTool; live: boolean; children: ReactNode }) {

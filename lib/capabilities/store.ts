@@ -98,6 +98,8 @@ export interface CapabilitiesFile {
   defaultsSeeded?: boolean
   /** Default marketplaces already offered once (so removing one sticks). */
   seenMarketplaces?: string[]
+  /** Default connectors added in later versions, already offered once (e.g. 'autoclip'). */
+  seenDefaults?: string[]
 }
 
 export const capabilitiesDir = () => path.join(configDir(), 'capabilities')
@@ -134,6 +136,7 @@ export function loadCapabilities(): CapabilitiesFile {
       marketplaces: Array.isArray(raw?.marketplaces) ? raw.marketplaces : [],
       ...(raw?.defaultsSeeded ? { defaultsSeeded: true } : {}),
       ...(Array.isArray(raw?.seenMarketplaces) ? { seenMarketplaces: raw.seenMarketplaces } : {}),
+      ...(Array.isArray(raw?.seenDefaults) ? { seenDefaults: raw.seenDefaults } : {}),
     }
   } catch {
     /* unreadable: start empty */

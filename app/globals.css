@@ -790,6 +790,25 @@ button {
    text-overflow: ellipsis;
 }
 
+/* The change a file edit would make, as a coloured diff. */
+.permission-diff {
+   margin: -6px 0 14px;
+   padding: 8px 0;
+   max-height: 320px;
+   overflow: auto;
+   background: #0d0d0e;
+   border: 1px solid #1f1d22;
+   border-radius: 4px;
+   color: #a9a2a6;
+   font: 11px/1.5 ui-monospace, Consolas, monospace;
+   white-space: pre;
+}
+.permission-diff span { display: block; padding: 0 10px; }
+.permission-diff .d-add { color: #b9e6b0; background: rgba(80, 160, 80, 0.14); }
+.permission-diff .d-del { color: #f2b3b3; background: rgba(190, 70, 70, 0.16); }
+.permission-diff .d-hunk { color: #7d8fb3; }
+.permission-diff .d-note { color: #c5a871; }
+
 .permission-actions {
    display: flex;
    justify-content: flex-end;

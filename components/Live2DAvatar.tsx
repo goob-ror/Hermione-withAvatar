@@ -76,6 +76,34 @@ export function Live2DAvatar({
     if (!size) return
     let isMounted = true
     const { w, h } = size
+    // This run's own app and model. A resize or unmount can land while the model
+    // is still downloading; whichever side finishes last tears down, exactly once
+    // (PIXI throws "cancelResize is not a function" on a second destroy).
+    let app: any = null
+    let model: any = null
+    const teardown = () => {
+      if (model && !model.destroyed && !model.parent) {
+        try {
+          model.destroy({ children: true })
+        } catch {
+          /* already gone */
+        }
+      }
+      model = null
+      if (app) {
+        const a = app
+        app = null
+        try {
+          a.destroy(true, { children: true, texture: true, baseTexture: true })
+        } catch {
+          /* already gone */
+        }
+        if (appRef.current === a) {
+          appRef.current = null
+          modelRef.current = null
+        }
+      }
+    }
 
     async function initLive2D() {
       try {
@@ -101,7 +129,7 @@ export function Live2DAvatar({
 
         if (!canvasRef.current || !isMounted) return
 
-        const app = new PIXI.Application({
+        app = new PIXI.Application({
           view: canvasRef.current,
           backgroundAlpha: 0,
           autoStart: true,
@@ -116,12 +144,14 @@ export function Live2DAvatar({
 
         // Load model with cache (faster on subsequent loads)
         const modelPath = '/live2d/haru/haru_greeter_t03.model3.json'
-        const model = await Live2DModel.from(modelPath, {
+        model = await Live2DModel.from(modelPath, {
           autoInteract: false,
         })
 
-        if (!isMounted) {
-          app.destroy(true)
+        // Unmounted or resized while loading: the cleanup already destroyed the
+        // app; drop the model (teardown is a no-op for anything already gone).
+        if (!isMounted || !app) {
+          teardown()
           return
         }
 
@@ -170,15 +200,7 @@ export function Live2DAvatar({
 
     return () => {
       isMounted = false
-      if (appRef.current) {
-        try {
-          appRef.current.destroy(true, { children: true, texture: true, baseTexture: true })
-        } catch (e) {
-          // ignore cleanup errors
-        }
-        appRef.current = null
-        modelRef.current = null
-      }
+      teardown()
     }
     // Framing props are fixed for the lifetime of the component; only the box
     // size re-triggers a mount.

@@ -106,3 +106,6 @@ tools/voxcpm/
 
 # Python bytecode
 __pycache__/
+
+# Coding bench results (local measurements)
+bench/results/

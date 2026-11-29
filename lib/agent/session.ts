@@ -1,4 +1,5 @@
 import type { ChatMessage, ToolCall } from './types'
+import { splitMessage } from '@/lib/attachments'
 import { loadSession as loadSessionFromDisk, saveSession as saveSessionToDisk, type SessionData, type SessionMessage } from '@/lib/storage/sessions'
 
 export type SessionMode = 'chat' | 'forge'
@@ -179,8 +180,10 @@ function sessionToStored(session: Session): SessionData {
     if (msg.role === 'user') {
       // Text-protocol tool results ride as user messages — not part of the transcript.
       if (isToolResultText(msg.content)) continue
-      messages.push({ role: 'user', text: msg.content, time })
-      if (!firstUserMessage) firstUserMessage = msg.content.slice(0, 100)
+      messages.push({ role: 'user', text: msg.content, time, ...(msg.images?.length ? { images: msg.images } : {}) })
+      // The title is what you typed, not a pasted file.
+      const typed = splitMessage(msg.content).text || (msg.images?.length ? 'Image' : '')
+      if (!firstUserMessage && typed) firstUserMessage = typed.slice(0, 100)
     } else if (msg.role === 'assistant') {
       // Frames that only carry a tool call have no visible text.
       if (!msg.content.trim()) continue

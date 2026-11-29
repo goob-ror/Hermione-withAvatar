@@ -18,6 +18,7 @@ Built on **Next.js 16 + React 19 + TypeScript**, integrating with Google Workspa
 - Separate **Chat** and **Content Forge** workspaces, each with its own session history
 - **Trending in your country**: today's and tomorrow's viral topics from live Google Trends data, one AI call cached for 48 h
 - A content-strategist prompt and a research-only tool set for short-form video work
+- **Clips by [AutoClip](../../Tools/AutoClip)** (your local clipper, connected as an MCP server with `autoclip mcp`): a long video or YouTube link in, ranked, captioned 9:16 clips out, played in the chat (`clip_show`) and attached on the upload page (`clip_upload`). Found at `AUTOCLIP_DIR` or `~/Documents/Projects/Tools/AutoClip` and added as a default connector
 
 ### 🌐 Web Research
 - `web_search`, `web_fetch`, `site_inspect`, `page_open` run **without approval** on the public internet (never localhost / LAN)
@@ -66,6 +67,16 @@ Built on **Next.js 16 + React 19 + TypeScript**, integrating with Google Workspa
 - **localStorage Backend**: Fast, local, persistent cache
 - **Auto-cleanup**: Expired entries automatically removed
 - **Zero-cost Restarts**: Cold start with warm cache = instant availability
+
+### 💻 Coding Agent
+- **Works in any project**: point her at a folder with `@C:\path\to\project`; she reads its `HERMIONE.md` / `AGENTS.md` / `CLAUDE.md` / `.github/copilot-instructions.md`
+- **Search, then edit**: `fs_grep` (regex in files) and `fs_glob` (files by pattern); `fs_read` pages long files with line numbers; `fs_edit` makes exact replacements only after reading the file, and `fs_write` won't overwrite a file she hasn't fully read
+- **Sees what she broke**: every edit to TypeScript/JavaScript comes back with the project's TypeScript errors for that file (Python: syntax; JSON: parse)
+- **Review and undo**: approval cards show a coloured diff; each turn's file changes appear in the chat with an **Undo** button (files changed since are never overwritten)
+- **Git** (via simple-git): `git_status`, `git_diff`, `git_log`, and `git_commit` with approval — never pushes
+- **Background processes**: `process_start` a dev server or watcher, `process_read` its output, `process_input` into interactive programs, `process_stop` (whole process tree)
+- **Up to 50 tool rounds per message** (`HERMIONE_MAX_ROUNDS`), with older tool output compacted so long runs fit the context
+- **Coding bench**: `npm run bench` runs 10 realistic tasks against the running Hermione and reports a pass rate (`--only <id>`, `--model <id>`, `--selftest`)
 
 ### 💻 Development Tools
 - **GitHub Integration**: Issues, PRs, CI status monitoring, snippet library

@@ -18,6 +18,8 @@ export interface ToolContext {
   emit: Emit
   /** The call being run (lets a tool tag its own sub-steps, e.g. a worker's). */
   callId?: string
+  /** The operator's turn (message number) this call belongs to — checkpoints group changes by it. */
+  turn?: number
   rtkEnabled?: boolean
   rtkLevel?: 'low' | 'medium' | 'high'
   lazyDevMode?: 'auto' | 'always' | 'never'
@@ -35,6 +37,8 @@ export interface ToolDef {
    * operator's approval (e.g. page_act: reads run freely, clicks/typing ask).
    */
   needsApproval?(args: Record<string, any>): boolean
+  /** What this call would change (e.g. a diff), shown on the approval card and to the judge. */
+  preview?(args: Record<string, any>): string | undefined
   /** Where it comes from (built-in, or a connector's MCP server). */
   source?: 'builtin' | 'connector'
   /** Policy when the operator hasn't set one (connector tools that change things: 'judge'). */
@@ -67,6 +71,8 @@ export interface ChatMessage {
   tool_name?: string
   tool_call_id?: string
   tool_calls?: OllamaToolCall[]
+  /** Pictures you attached (names in .hermione/attachments; see lib/agent/images.ts). */
+  images?: string[]
 }
 
 export interface OllamaToolCall {
@@ -85,8 +91,8 @@ export type AgentEvent =
   /** The session's project folder (chosen with @); null = Hermione's own folder. */
   | { type: 'workspace'; path: string | null; defaultRoot: string; problems: string[] }
   /** An approval-gated call decided without the operator (Auto judge, permissions Off, or a hard limit). */
-  | { type: 'auto_decision'; callId: string; tool: string; decision: 'allowed' | 'blocked'; by: 'judge' | 'off' | 'hard-limit'; reason: string }
-  | { type: 'approval_required'; callId: string; tool: string; args: Record<string, any>; reason: string; group: ToolGroup }
+  | { type: 'auto_decision'; callId: string; tool: string; decision: 'allowed' | 'blocked'; by: 'judge' | 'off' | 'hard-limit' | 'routine'; reason: string }
+  | { type: 'approval_required'; callId: string; tool: string; args: Record<string, any>; reason: string; group: ToolGroup; preview?: string }
   /** A page finished loading into the preview panel. */
   | { type: 'preview_ready'; url: string; title: string; textLength: number }
   /** The loop is waiting on the browser: execute this in the iframe, POST the result back. */
@@ -116,8 +122,10 @@ export type AgentEvent =
     }
   /** Her task checklist changed (update_plan) — the whole list, in order. */
   | { type: 'plan'; items: { content: string; status: 'pending' | 'in_progress' | 'completed' }[] }
-  /** A clip finished rendering (clip_render) — the chat shows a player. */
-  | { type: 'clip_ready'; jobId: string; title: string; duration: number; video: string; cover: string; warnings: string[] }
+  /** Files this turn changed (checkpointed, so the operator can review and undo them). */
+  | { type: 'changes'; turn: number; reverted: boolean; files: { path: string; kind: 'created' | 'modified' | 'deleted'; added: number; removed: number; undoable: boolean }[] }
+  /** A finished AutoClip clip to show (clip_show) — the chat shows a player. */
+  | { type: 'clip_ready'; id: string; title: string; duration?: number; video: string; note?: string }
   /** Hermione saved (or updated) a memory — the chat shows it with an Undo. */
   | { type: 'memory_saved'; id: string; text: string; created: boolean }
   /** The operator pressed Stop; the run ended without an answer. */

@@ -1,6 +1,9 @@
 import type { ToolDef } from '@/lib/agent/types'
 import { toolPolicy, type ToolPolicy } from '@/lib/capabilities/store'
-import { fsDelete, fsList, fsRead, fsWrite } from './fs'
+import { fsDelete, fsEdit, fsList, fsRead, fsWrite } from './fs'
+import { fsGlob, fsGrep } from './code'
+import { gitCommit, gitDiff, gitLog, gitStatus } from './git'
+import { processInput, processList, processRead, processStart, processStop } from './process'
 import { shellRun, SHELL_ALLOWLIST } from './shell'
 import { siteInspect, webFetch, allowedDomains } from './web'
 import { pageAct, pageOpen, pageRead } from './page'
@@ -12,15 +15,27 @@ import { imageSearch } from './images'
 import { memoryForget, memorySave, notesRead, notesSearch } from './memory'
 import { updatePlan } from './plan'
 import { videoInspect, videoSearch } from './video'
-import { clipRender, clipUpload } from './clip'
+import { clipShow, clipUpload } from './clip'
 import { delegate } from './delegate'
 import { capabilitiesList, capabilitySuggest, marketplaceSearch, skillPropose, skillRead, skillUse } from './skills'
 
 export const TOOLS: ToolDef[] = [
   fsList,
   fsRead,
+  fsGlob,
+  fsGrep,
+  fsEdit,
   fsWrite,
   fsDelete,
+  gitStatus,
+  gitDiff,
+  gitLog,
+  gitCommit,
+  processStart,
+  processRead,
+  processInput,
+  processStop,
+  processList,
   shellRun,
   webFetch,
   webSearch,
@@ -42,7 +57,7 @@ export const TOOLS: ToolDef[] = [
   updatePlan,
   videoSearch,
   videoInspect,
-  clipRender,
+  clipShow,
   clipUpload,
   delegate,
   skillUse,
@@ -100,13 +115,13 @@ export function isKnownTool(name: string): boolean {
 const FORGE_TOOLS = new Set([
   'web_search', 'image_search', 'web_fetch', 'site_inspect',
   'page_open', 'page_read', 'page_act',
-  'fs_list', 'fs_read',
+  'fs_list', 'fs_read', 'fs_glob', 'fs_grep',
   'get_time', 'get_calendar',
   'ask_user',
   'memory_save', 'memory_forget', 'notes_search', 'notes_read',
   'update_plan',
   'video_search', 'video_inspect',
-  'clip_render', 'clip_upload',
+  'clip_show', 'clip_upload',
   'delegate',
   'skill_use', 'skill_read', 'skill_propose', 'capabilities_list', 'capability_suggest', 'marketplace_search',
 ])

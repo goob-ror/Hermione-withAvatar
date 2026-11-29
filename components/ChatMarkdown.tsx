@@ -6,6 +6,7 @@ import remarkGfm from 'remark-gfm'
 import rehypeHighlight from 'rehype-highlight'
 import { Check, Copy, Info, Lightbulb, MessageSquareWarning, OctagonAlert, SquareTerminal, TriangleAlert } from 'lucide-react'
 import { HEX_COLOR, remarkHermione, type CalloutKind } from './markdownExtras'
+import { copyText } from '@/lib/clipboard'
 
 /**
  * Hermione's answers, rendered like a chat app: headings, bold, lists,
@@ -68,13 +69,9 @@ function CodeBlock({
     : LANG_LABEL[lang] ?? (lang ? lang[0].toUpperCase() + lang.slice(1) : 'Code')
 
   const copy = async () => {
-    try {
-      await navigator.clipboard.writeText(code)
-      setCopied(true)
-      setTimeout(() => setCopied(false), 1500)
-    } catch {
-      /* clipboard blocked — nothing to do */
-    }
+    if (!(await copyText(code))) return
+    setCopied(true)
+    setTimeout(() => setCopied(false), 1500)
   }
 
   return (

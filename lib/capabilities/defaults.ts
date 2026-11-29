@@ -1,3 +1,4 @@
+import { autoclipConnector } from './autoclip'
 import { addConnector } from './connectors'
 import { claudeMarketplaces, DEFAULT_MARKETPLACES } from './marketplace'
 import { loadCapabilities, updateCapabilities } from './store'
@@ -82,8 +83,48 @@ export const RECOMMENDED: Recommended[] = [
   { ref: 'skill:anthropic-skills/skills/doc-coauthoring', kind: 'skill', title: 'doc-coauthoring', why: 'A structured workflow for writing docs, proposals and specs together.' },
 ]
 
+/** AutoClip, when it is installed on this machine (see lib/capabilities/autoclip.ts). */
+export function autoclipRecommended(): Recommended | null {
+  const c = autoclipConnector()
+  if (!c) return null
+  return {
+    ref: 'connector:autoclip',
+    kind: 'connector',
+    title: 'AutoClip',
+    why: 'Your local video clipper: a long video or YouTube link in, ranked, captioned 9:16 clips out. Content Forge makes its clips with it.',
+    byDefault: true,
+    connector: { transport: 'stdio', command: c.command, args: c.args },
+  }
+}
+
+/** RECOMMENDED plus the ones that depend on this machine. */
+export function recommendedList(): Recommended[] {
+  const a = autoclipRecommended()
+  return a ? [...RECOMMENDED, a] : RECOMMENDED
+}
+
+/** Add AutoClip once, if it is installed (removing it later sticks). */
+async function ensureAutoclip(): Promise<void> {
+  const rec = autoclipRecommended()
+  if (!rec || loadCapabilities().seenDefaults?.includes('autoclip')) return
+  const c = rec.connector!
+  const caps = updateCapabilities((d) => {
+    d.seenDefaults = [...(d.seenDefaults ?? []), 'autoclip']
+  })
+  if (caps.connectors.some((x) => x.command === c.command)) return
+  await addConnector({ label: rec.title, transport: 'stdio', command: c.command, args: c.args, source: 'default' }).catch(() => {})
+}
+
 /** Add the defaults once: marketplaces and the default connectors. Never throws. */
 export async function ensureDefaults(): Promise<void> {
+  try {
+    await seedDefaults()
+  } finally {
+    await ensureAutoclip().catch(() => {})
+  }
+}
+
+async function seedDefaults(): Promise<void> {
   // Marketplaces added in later versions reach existing installs once.
   const caps0 = loadCapabilities()
   if (caps0.defaultsSeeded && !caps0.marketplaces.some((m) => m.id === 'hermes') && !caps0.seenMarketplaces?.includes('hermes')) {

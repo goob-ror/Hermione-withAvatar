@@ -43,7 +43,7 @@ export interface AuditEntry {
   args: string
   mode: PermissionMode
   decision: 'allowed' | 'asked' | 'blocked'
-  by: 'judge' | 'off' | 'hard-limit'
+  by: 'judge' | 'off' | 'hard-limit' | 'routine'
   reason: string
   model?: string
 }

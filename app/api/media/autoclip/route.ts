@@ -2,36 +2,23 @@ import fs from 'fs'
 import path from 'path'
 import { Readable } from 'stream'
 import { NextRequest, NextResponse } from 'next/server'
-import { jobDir } from '@/lib/media/render'
+import { autoclipFile } from '@/lib/capabilities/autoclip'
 
 /**
- * GET /api/media/clip/<jobId>/<file> — a rendered clip's files for the chat
- * player (with Range support so the video can seek). Only known file names.
+ * GET /api/media/autoclip?file=<path> — an AutoClip clip for the chat player
+ * (Range support so the video can seek). Only MP4s inside AutoClip's exports
+ * folder; anything else is a 404.
  */
-const FILES: Record<string, string> = {
-  'clip.mp4': 'video/mp4',
-  'cover.jpg': 'image/jpeg',
-  'voice.wav': 'audio/wav',
-  'captions.ass': 'text/plain; charset=utf-8',
-  'credits.txt': 'text/plain; charset=utf-8',
-}
-
-export async function GET(req: NextRequest, ctx: { params: Promise<{ jobId: string; file: string }> }) {
-  const { jobId, file } = await ctx.params
-  if (!/^[a-z0-9-]{1,80}$/.test(jobId) || !FILES[file]) return NextResponse.json({ error: 'not found' }, { status: 404 })
-  const full = path.join(jobDir(jobId), file)
-  let size: number
-  try {
-    size = fs.statSync(full).size
-  } catch {
-    return NextResponse.json({ error: 'not found' }, { status: 404 })
-  }
+export async function GET(req: NextRequest) {
+  const full = autoclipFile(req.nextUrl.searchParams.get('file') ?? '')
+  if (!full) return NextResponse.json({ error: 'not found' }, { status: 404 })
+  const size = fs.statSync(full).size
   const download = req.nextUrl.searchParams.get('download') === '1'
   const headers: Record<string, string> = {
-    'Content-Type': FILES[file],
+    'Content-Type': 'video/mp4',
     'Accept-Ranges': 'bytes',
     'Cache-Control': 'no-store',
-    ...(download ? { 'Content-Disposition': `attachment; filename="${jobId}-${file}"` } : {}),
+    ...(download ? { 'Content-Disposition': `attachment; filename="${path.basename(full).replace(/["\\r\n]/g, '_')}"` } : {}),
   }
   const range = req.headers.get('range')?.match(/bytes=(\d*)-(\d*)/)
   if (range) {

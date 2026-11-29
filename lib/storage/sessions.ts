@@ -22,6 +22,8 @@ export interface SessionMessage {
   thinkingText?: string
   time: string
   modelUsed?: string
+  /** Pictures attached to a user message (served by /api/attachments/<name>). */
+  images?: string[]
 }
 
 export interface SessionData {

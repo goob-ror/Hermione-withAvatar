@@ -25,6 +25,8 @@ const OLD_TOOL_CHARS = 600
 const OLD_ASSISTANT_CHARS = 1500
 const SUMMARY_LINE_CHARS = 160
 const SUMMARY_MAX_LINES = 20
+/** The newest tool outputs, up to this many characters in total (~25k tokens), stay in full. */
+const FULL_TOOL_CHARS = 100_000
 
 function isTextToolResult(m: ChatMessage): boolean {
   return m.role === 'user' && m.content.startsWith('TOOL RESULT —')
@@ -73,6 +75,22 @@ export function compactHistory(messages: ChatMessage[]): ChatMessage[] {
     }
     return m
   })
+
+  // A long run (many tool rounds in one message) keeps only its newest tool
+  // output in full; older output shrinks so the context window never overflows.
+  let budget = FULL_TOOL_CHARS
+  for (let k = kept.length - 1; k >= 0; k--) {
+    const m = kept[k]
+    if (m.role !== 'tool' && !isTextToolResult(m)) continue
+    if (budget >= m.content.length) {
+      budget -= m.content.length
+      continue
+    }
+    budget = 0
+    if (m.content.length > OLD_TOOL_CHARS) {
+      kept[k] = { ...m, content: `${excerpt(m.content, OLD_TOOL_CHARS)} (older step — run the tool again if you need it in full)` }
+    }
+  }
 
   const out: ChatMessage[] = []
   if (system) {

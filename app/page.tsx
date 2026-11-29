@@ -6,7 +6,6 @@ import {
   ArrowUp,
   ChevronDown,
   ChevronRight,
-  Cpu,
   FileWarning,
   Globe2,
   LockKeyhole,
@@ -35,7 +34,7 @@ import { MemoryBank } from '@/components/MemoryBank'
 import { ThinkingTrace, type TraceStep } from '@/components/ThinkingTrace'
 import { PlanCard, type PlanItem } from '@/components/PlanCard'
 import { ClipCard, type ClipData } from '@/components/ClipCard'
-import { ClipSetup } from '@/components/ClipSetup'
+import { ChangesCard, type ChangesData } from '@/components/ChangesCard'
 import { Live2DAvatar } from '@/components/Live2DAvatar'
 import { initLive2DPreloader } from '@/lib/live2d/preloader'
 import {
@@ -62,6 +61,8 @@ import { LivePreview } from '@/components/LivePreview'
 import { ReplyActions, type Rating } from '@/components/ReplyActions'
 import { QuestionCard, type QuestionData } from '@/components/QuestionCard'
 import { TokenCounter, EMPTY_USAGE, type UsageSum } from '@/components/TokenCounter'
+import { ContextMeter } from '@/components/ContextMeter'
+import { ModelPicker } from '@/components/ModelPicker'
 import { SharedTerminal } from '@/components/SharedTerminal'
 import { WelcomeScreen } from '@/components/WelcomeScreen'
 import { AvatarRemark } from '@/components/AvatarRemark'
@@ -70,6 +71,7 @@ import { ReplyFeedback } from '@/components/ReplyFeedback'
 import { HelperModels } from '@/components/HelperModels'
 import { PermissionMode } from '@/components/PermissionMode'
 import { useFolderMention } from '@/components/FolderMention'
+import { AttachmentTray, CopyableBlock, UserMessageBody, useComposerAttachments } from '@/components/ComposerAttachments'
 import { Capabilities } from '@/components/Capabilities'
 import { StartupConfigModal, type StartupConfig } from '@/components/StartupConfigModal'
 import {
@@ -101,7 +103,7 @@ interface ToolCardData {
   output?: string
   ok?: boolean
   /** Decided without you: Auto judge, permissions Off, or a hard limit. */
-  note?: { decision: 'allowed' | 'blocked'; by: 'judge' | 'off' | 'hard-limit'; reason: string }
+  note?: { decision: 'allowed' | 'blocked'; by: 'judge' | 'off' | 'hard-limit' | 'routine'; reason: string }
 }
 
 interface ApprovalData {
@@ -110,6 +112,8 @@ interface ApprovalData {
   args: Record<string, unknown>
   group: ToolKind
   reason: string
+  /** What the call would change (a unified diff for file edits). */
+  preview?: string
   /** 'dismissed': you sent a new message instead, so it was never run. */
   decision?: 'approved' | 'denied' | 'dismissed'
 }
@@ -117,6 +121,8 @@ interface ApprovalData {
 interface Message {
   role: 'user' | 'agent'
   text: string
+  /** Pictures you attached: data: URLs while live, stored names after a reload. */
+  images?: string[]
   thinkingText?: string
   time?: string
   modelUsed?: string
@@ -126,8 +132,10 @@ interface Message {
   questions?: QuestionData[]
   /** Her thoughts and tool calls, in the order they happened (the live activity row). */
   steps?: TraceStep[]
-  /** Clips she rendered (clip_render). */
+  /** AutoClip clips she showed (clip_show). */
   clips?: ClipData[]
+  /** Files she changed this turn (undoable). */
+  changes?: ChangesData
   /** Her task checklist (update_plan). */
   plan?: PlanItem[]
   /** Time spent working on this reply so far (ms), and when the current stretch began. */
@@ -148,6 +156,20 @@ function ToolIcon({ kind, className = 'size-4' }: { kind: ToolKind; className?: 
 
 function stamp(): string {
   return new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })
+}
+
+/** A unified diff, coloured: + added, - removed, @@ where. */
+function DiffView({ diff }: { diff: string }) {
+  const lines = diff.split(/\r?\n/).filter((l) => !l.startsWith('--- ') && !l.startsWith('+++ '))
+  return (
+    <pre className="permission-diff">
+      {lines.map((l, i) => (
+        <span key={i} className={l.startsWith('@@') ? 'd-hunk' : l.startsWith('+') ? 'd-add' : l.startsWith('-') ? 'd-del' : l.startsWith('(') || l.startsWith('…') ? 'd-note' : ''}>
+          {l || ' '}
+        </span>
+      ))}
+    </pre>
+  )
 }
 
 function summarizeArgs(args: Record<string, unknown>): string {
@@ -172,11 +194,15 @@ function StatusPill({ state, kind }: { state: ToolState; kind: ToolKind }) {
   )
 }
 
+/** The command line a shell-like tool ran, when it has one. */
+function commandOf(args: Record<string, unknown>): string | null {
+  return typeof args?.command === 'string' && args.command.trim() ? args.command : null
+}
+
 function ActionCard({ card }: { card: ToolCardData }) {
   const [open, setOpen] = useState(false)
   const output = card.output ?? ''
-  const preview = output.split('\n').slice(0, 24).join('\n')
-  const truncated = output.split('\n').length > 24
+  const command = commandOf(card.args)
 
   return (
     <div className={`action-card action-${card.group} ${card.state === 'running' ? 'is-running' : ''}`}>
@@ -199,21 +225,23 @@ function ActionCard({ card }: { card: ToolCardData }) {
             ? `Blocked by a hard limit: ${card.note.reason}`
             : card.note.by === 'judge'
               ? `Auto-approved by the judge: ${card.note.reason}`
-              : 'Ran without asking (permissions are off)'}
+              : card.note.by === 'routine'
+                ? `Routine project work — ran without asking (${card.note.reason})`
+                : 'Ran without asking (permissions are off)'}
         </div>
       )}
       {open && (
         <div className="action-detail">
-          <code>
-            {card.tool}({JSON.stringify(card.args)})
-          </code>
-          <span>
-            {output
-              ? `${preview}${truncated ? '\n…' : ''}`
-              : card.state === 'running'
-                ? 'The agent is running this tool…'
-                : 'No output yet'}
-          </span>
+          {command ? (
+            <CopyableBlock label="Command" text={command} />
+          ) : (
+            <CopyableBlock label={card.tool} text={JSON.stringify(card.args, null, 2)} maxHeight={180} />
+          )}
+          {output ? (
+            <CopyableBlock label="Output" text={output} maxHeight={320} />
+          ) : (
+            <span className="action-empty">{card.state === 'running' ? 'The agent is running this tool…' : 'No output yet'}</span>
+          )}
         </div>
       )}
     </div>
@@ -256,9 +284,12 @@ function PermissionCard({
       <div className="permission-code">
         {approval.group === 'inspect' ? <FileWarning className="size-3.5" /> : <Search className="size-3.5" />}
         <span>
-          {approval.tool} · {summarizeArgs(approval.args)}
+          {approval.tool} · {summarizeArgs(approval.preview ? { path: approval.args.path } : approval.args)}
         </span>
       </div>
+      {/* The full command it wants to run, selectable and copyable (the line above is clipped). */}
+      {commandOf(approval.args) && <CopyableBlock label="Command" text={commandOf(approval.args)!} maxHeight={200} />}
+      {approval.preview && <DiffView diff={approval.preview} />}
       <div className="permission-actions">
         <button className="button button-quiet" disabled={busy} onClick={() => onDecide(approval, 'deny')}>
           Deny
@@ -320,7 +351,7 @@ export default function Page() {
   const [activeProviderId, setActiveProviderId] = useState('')
   /** Every configured provider with its live model list — feeds the grouped picker. */
   const [modelGroups, setModelGroups] = useState<
-    { providerId: string; label: string; scope: 'local' | 'cloud'; online: boolean; models: { id: string }[] }[]
+    { providerId: string; label: string; scope: 'local' | 'cloud'; online: boolean; models: { id: string; context?: number }[] }[]
   >([])
   const [companionState, setCompanionState] = useState<'idle' | 'focused' | 'alert'>(
     defaultUIState.companionState
@@ -345,8 +376,6 @@ export default function Page() {
   const [capsOpen, setCapsOpen] = useState(false)
   /** Bumped when Hermione saves a memory, so an open Memory Bank reloads. */
   const [memoryVersion, setMemoryVersion] = useState(0)
-  /** Clip setup window (FFmpeg / voice status, free Pexels + Groq keys). */
-  const [clipSetupOpen, setClipSetupOpen] = useState(false)
   /** Real-Chrome live preview available (Chrome installed)? Otherwise the proxied preview is used. */
   const [liveAvailable, setLiveAvailable] = useState(false)
   useEffect(() => {
@@ -357,6 +386,8 @@ export default function Page() {
   }, [])
   /** Real token usage: this chat (from stream events) and today (from the server ledger). */
   const [chatUsage, setChatUsage] = useState<UsageSum>(EMPTY_USAGE)
+  /** Tokens the latest model call carried (prompt + reply): how full the context is. */
+  const [contextUsed, setContextUsed] = useState<number | null>(null)
   const [todayUsage, setTodayUsage] = useState<UsageSum | null>(null)
 
   const loadTodayUsage = useCallback(async () => {
@@ -411,6 +442,14 @@ export default function Page() {
   const composerRef = useRef<HTMLTextAreaElement | null>(null)
   /** "@folder" menu in the composer. */
   const folderMention = useFolderMention(input, setInput, composerRef)
+  /** Pictures and files waiting to go with the next message. */
+  const [attachError, setAttachError] = useState('')
+  const attachments = useComposerAttachments({
+    onError: useCallback((m: string) => {
+      setAttachError(m)
+      setTimeout(() => setAttachError(''), 4000)
+    }, []),
+  })
   /** The project folder this session works in (chosen with @); null = Hermione's own. */
   const [workspace, setWorkspace] = useState<{ path: string | null; defaultRoot: string } | null>(null)
   useEffect(() => {
@@ -490,6 +529,18 @@ export default function Page() {
       if (abortRef.current !== null) setActiveRemark({ text, ...look, durationMs: 6000 })
     },
   })
+  /** The active model's context size, as its provider reports it. */
+  const activeContextWindow = modelGroups
+    .find((g) => g.providerId === activeProviderId)
+    ?.models.find((m) => m.id === activeModel)?.context
+  /**
+   * A reopened chat has no call yet: estimate from its transcript (~4 chars per
+   * token, plus ~6k for her instructions and tools). Null for an empty chat.
+   */
+  const contextEstimate = messages.length
+    ? Math.round(messages.reduce((n, m) => n + m.text.length + (m.images?.length ?? 0) * 4000, 0) / 4) + 6000
+    : null
+
   /** The message Retry answers again: your most recent one. */
   const lastUserText = (() => {
     for (let k = messages.length - 1; k >= 0; k--) if (messages[k].role === 'user') return messages[k].text
@@ -695,6 +746,7 @@ export default function Page() {
           const loadedMessages: Message[] = data.session.messages.map((msg: any) => ({
             role: msg.role === 'agent' ? 'agent' : 'user',
             text: msg.text,
+            ...(Array.isArray(msg.images) && msg.images.length ? { images: msg.images } : {}),
             thinkingText: msg.thinkingText || '',
             time: msg.time,
             modelUsed: msg.modelUsed,
@@ -991,6 +1043,7 @@ export default function Page() {
         calls: u.calls + 1,
         estimated: u.estimated || !!event.estimated,
       }))
+      setContextUsed(event.input + event.output)
       return
     }
 
@@ -1100,6 +1153,10 @@ export default function Page() {
           break
         case 'tool_call':
           if (event.tool === 'ask_user' || event.tool === 'update_plan') break
+          // What she said before this call ("Let me read the file…") becomes its own step,
+          // so her running commentary doesn't pile up in the answer bubble.
+          if (msg.text?.trim()) msg.steps = [...(msg.steps || []), { kind: 'note', text: msg.text.trim() }]
+          msg.text = ''
           msg.steps = [...(msg.steps || []), { kind: 'tool', callId: event.callId }]
           msg.toolCards = [
             ...(msg.toolCards || []),
@@ -1135,13 +1192,17 @@ export default function Page() {
               args: event.args || {},
               group: (event.group || 'shell') as ToolKind,
               reason: event.reason || 'This action needs approval',
+              preview: event.preview,
             },
           ]
           break
+        case 'changes':
+          msg.changes = { turn: event.turn, reverted: event.reverted, files: event.files }
+          break
         case 'clip_ready':
           msg.clips = [
-            ...(msg.clips || []).filter((c) => c.jobId !== event.jobId),
-            { jobId: event.jobId, title: event.title, duration: event.duration, video: event.video, cover: event.cover, warnings: event.warnings || [] },
+            ...(msg.clips || []).filter((c) => c.id !== event.id),
+            { id: event.id, title: event.title, duration: event.duration, video: event.video, note: event.note },
           ]
           break
         case 'plan':
@@ -1244,12 +1305,18 @@ export default function Page() {
 
   /** Send a message — or, with retry, answer the last one again in place of the old reply. */
   const handleSendMessage = async (messageText?: string, opts: { retry?: boolean } = {}) => {
-    const userText = (messageText ?? input).trim()
-    if (!userText || isStreaming) return
+    // Typed text plus any pasted files (folded in as <attachment> blocks) and pictures.
+    // Retry and quick-send buttons pass their own text and take no attachments.
+    const fromComposer = messageText === undefined
+    const built = fromComposer ? attachments.build(input) : { message: messageText.trim(), images: [] as string[] }
+    const userText = built.message.trim()
+    const images = opts.retry ? [] : built.images
+    if ((!userText && !images.length) || isStreaming) return
 
     if (!opts.retry) {
       closeOpenCards()
       setInput('')
+      if (fromComposer) attachments.clear()
       if (composerRef.current) composerRef.current.style.height = 'auto'
     }
     setCompanionState('focused')
@@ -1258,7 +1325,7 @@ export default function Page() {
     // Sending always brings you back to the latest message.
     atBottomRef.current = true
     setAtBottom(true)
-    const userMessage: Message = { role: 'user', text: userText, time: stamp() }
+    const userMessage: Message = { role: 'user', text: userText, time: stamp(), ...(images.length ? { images } : {}) }
     const agentMessage: Message = { role: 'agent', text: '', thinkingText: '', modelUsed: activeModel, time: stamp() }
 
     // Retry replaces everything after your last message; a new message adds a user + reply pair.
@@ -1273,6 +1340,7 @@ export default function Page() {
         sessionId,
         model: activeModel,
         message: userText,
+        ...(images.length ? { images } : {}),
         thinkingEffort,
         providerId: activeProviderId || undefined,
         mode: appMode,
@@ -1406,6 +1474,7 @@ export default function Page() {
     setSessionId(`s_${Math.random().toString(36).slice(2)}_${Date.now().toString(36)}`)
     setMessages([])
     setChatUsage(EMPTY_USAGE)
+    setContextUsed(null)
     agentIndexRef.current = -1
     setCompanionState('idle')
     setShowWelcome(true)
@@ -1422,6 +1491,7 @@ export default function Page() {
     setSessionId(sessionIdToResume)
     setMessages([])
     setChatUsage(EMPTY_USAGE)
+    setContextUsed(null)
     agentIndexRef.current = -1
     setCompanionState('idle')
     setShowWelcome(false) // Don't show welcome when resuming
@@ -1636,14 +1706,18 @@ export default function Page() {
             </span>
             <span className="size-1.5 rounded-full bg-[#7fd6a0]" />
           </button>
-          <button
-            onClick={() => setIsModelModalOpen(true)}
-            className="flex items-center gap-1.5 px-2 py-1 rounded bg-[#171618] hover:bg-[#232126] border border-[#27252a] text-[#dedbd7] transition-colors text-xs font-mono"
-          >
-            <Cpu className="size-3 text-[#d2b278]" />
-            <span className="max-w-32.5 truncate">{activeModel.replace(':latest', '')}</span>
-            <ChevronDown className="size-3 text-zinc-500" />
-          </button>
+          <ModelPicker
+            groups={modelGroups}
+            fallbackModels={availableModels}
+            activeProviderId={activeProviderId}
+            activeModel={activeModel}
+            onSelect={(providerId, model) => {
+              if (providerId) void selectModel(providerId, model)
+              else setActiveModel(model)
+            }}
+            onAddProvider={() => setIsProviderModalOpen(true)}
+            onManageLocal={() => setIsModelModalOpen(true)}
+          />
         </div>
 
         <div className="top-actions">
@@ -1661,15 +1735,6 @@ export default function Page() {
           >
             Browser
           </button>
-          {appMode === 'forge' && (
-            <button
-              onClick={() => setClipSetupOpen(true)}
-              className="text-[11px] font-mono text-zinc-400 hover:text-[#f0956f] border border-[#29272b] px-2 py-1 rounded bg-[#131214]"
-              title="Clip rendering: FFmpeg, voice, free stock-footage and caption keys"
-            >
-              Clip setup
-            </button>
-          )}
           <button
             onClick={() => setIsTerminalOpen((v) => !v)}
             className="text-[11px] font-mono text-zinc-400 hover:text-[#d2b278] border border-[#29272b] px-2 py-1 rounded bg-[#131214]"
@@ -1842,15 +1907,24 @@ export default function Page() {
                   ))}
 
                   {msg.role === 'user' ? (
-                    <div className="user-bubble">{msg.text}</div>
+                    <UserMessageBody text={msg.text} images={msg.images} />
                   ) : msg.text ? (
                     <div className="agent-bubble">
                       <ChatMarkdown text={msg.text} onRunInTerminal={runInTerminal} />
                     </div>
                   ) : null}
 
-                  {/* Clips she rendered */}
-                  {msg.clips?.map((c) => <ClipCard key={c.jobId} clip={c} />)}
+                  {/* AutoClip clips she showed */}
+                  {msg.clips?.map((c) => <ClipCard key={c.id} clip={c} />)}
+
+                  {/* Files she changed this turn, with Undo */}
+                  {msg.changes && (
+                    <ChangesCard
+                      sessionId={sessionId}
+                      data={msg.changes}
+                      onChange={(d) => setMessages((prev) => prev.map((m) => (m === msg ? { ...m, changes: d } : m)))}
+                    />
+                  )}
 
                   {msg.role === 'agent' && msg.stopped && <div className="reply-stopped">Stopped</div>}
 
@@ -1932,7 +2006,8 @@ export default function Page() {
           </div>
 
           {/* Composer */}
-          <div className="composer-wrap">
+          <div className={`composer-wrap ${attachments.dragging ? 'is-dropping' : ''}`} {...attachments.dropHandlers}>
+            {attachments.dragging && <div className="composer-drop-hint">Drop pictures or files to attach</div>}
             {!atBottom && (
               <button type="button" className="jump-latest" onClick={() => scrollToBottom('smooth')}>
                 <ArrowDown className="size-3.5" /> Jump to latest
@@ -1951,12 +2026,31 @@ export default function Page() {
                 </button>
               </div>
             )}
+            <AttachmentTray
+              images={attachments.images}
+              files={attachments.files}
+              onRemoveImage={attachments.removeImage}
+              onRemoveFile={attachments.removeFile}
+              onInline={(f) => {
+                attachments.removeFile(f.id)
+                setInput((prev) => (prev ? `${prev}\n${f.text}` : f.text))
+                composerRef.current?.focus()
+              }}
+            />
+            {attachError && (
+              <div className="attach-error" role="status">
+                {attachError}
+              </div>
+            )}
             <div className="composer">
+              {attachments.picker}
               <textarea
                 ref={composerRef}
                 value={input}
                 onChange={(e) => setInput(e.target.value)}
+                onPaste={attachments.onPaste}
                 onKeyDown={(e) => {
+                  attachments.onKeyDown(e)
                   if (folderMention.onKeyDown(e)) return
                   if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing && e.keyCode !== 229) {
                     e.preventDefault()
@@ -1975,12 +2069,20 @@ export default function Page() {
                 rows={1}
                 spellCheck={false}
               />
+              <ContextMeter
+                used={contextUsed ?? contextEstimate}
+                approximate={contextUsed === null}
+                contextWindow={activeContextWindow}
+                model={activeModel}
+                onNewChat={startNewSession}
+                disabled={isStreaming}
+              />
               {isStreaming ? (
                 <button className="send-button is-stop" onClick={stopRun} aria-label="Stop" title="Stop Hermione">
                   <Square />
                 </button>
               ) : (
-                <button className="send-button" onClick={() => handleSendMessage()} disabled={!input.trim()} aria-label="Send">
+                <button className="send-button" onClick={() => handleSendMessage()} disabled={!input.trim() && !attachments.hasAny} aria-label="Send">
                   <ArrowUp />
                 </button>
               )}
@@ -1992,56 +2094,6 @@ export default function Page() {
             )}
             <div className="composer-meta flex items-center justify-between">
               <div className="flex items-center gap-3">
-                {/* Model Selector Dropdown */}
-                <div className="relative flex items-center">
-                  <select
-                    value={modelGroups.some((g) => g.models.length) ? `${activeProviderId}::${activeModel}` : activeModel}
-                    onChange={(e) => {
-                      const value = e.target.value
-                      if (value === '__manage__') {
-                        setIsProviderModalOpen(true)
-                        return
-                      }
-                      const split = value.indexOf('::')
-                      if (split > 0) selectModel(value.slice(0, split), value.slice(split + 2))
-                      else setActiveModel(value)
-                    }}
-                    title="Models from every provider — local runtimes and APIs"
-                    className="bg-[#18161a] hover:bg-[#201d24] text-[#dedbd7] text-[11px] font-mono pl-2 pr-6 py-1 rounded border border-[#2e2a33] focus:outline-none cursor-pointer appearance-none max-w-56 truncate"
-                  >
-                    {modelGroups.some((g) => g.models.length) ? (
-                      <>
-                        {/* Keep the current pick selectable even if its provider is momentarily offline. */}
-                        {!modelGroups.some(
-                          (g) => g.providerId === activeProviderId && g.models.some((m) => m.id === activeModel),
-                        ) && <option value={`${activeProviderId}::${activeModel}`}>{activeModel}</option>}
-                        {modelGroups.map((g) => (
-                          <optgroup
-                            key={g.providerId}
-                            label={`${g.scope === 'local' ? '⌂' : '☁'} ${g.label}${g.online ? '' : ' — offline'}`}
-                          >
-                            {g.models.map((m) => (
-                              <option key={`${g.providerId}::${m.id}`} value={`${g.providerId}::${m.id}`}>
-                                {m.id}
-                              </option>
-                            ))}
-                          </optgroup>
-                        ))}
-                        <option value="__manage__">+ Add model / provider…</option>
-                      </>
-                    ) : availableModels.length > 0 ? (
-                      availableModels.map((m) => (
-                        <option key={m} value={m}>
-                          {m}
-                        </option>
-                      ))
-                    ) : (
-                      <option value={activeModel}>{activeModel}</option>
-                    )}
-                  </select>
-                  <ChevronDown className="size-3 text-zinc-500 absolute right-2 pointer-events-none" />
-                </div>
-
                 <PermissionMode onMode={setPermMode} />
 
                 {/* Thinking effort dropdown */}
@@ -2234,9 +2286,6 @@ export default function Page() {
 
       {/* Chrome profile used for web searches */}
       <BrowserSettings isOpen={isBrowserModalOpen} onClose={() => setIsBrowserModalOpen(false)} />
-
-      {/* Clip studio: FFmpeg / voice status and the free keys */}
-      <ClipSetup open={clipSetupOpen} onClose={() => setClipSetupOpen(false)} />
 
       {/* Provider settings (custom endpoint + token) */}
       <ProviderSettings

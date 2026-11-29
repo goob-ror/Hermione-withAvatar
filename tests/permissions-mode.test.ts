@@ -143,6 +143,7 @@ describe('permission modes (integration)', () => {
   })
 
   const write = { toolCall: { name: 'fs_write', args: '{"path":"out.txt","content":"hello"}' } }
+  const del = { toolCall: { name: 'fs_delete', args: '{"path":"old.txt"}' } }
 
   it('Ask (default): waits for the operator', async () => {
     setPermissionMode('ask')
@@ -179,12 +180,23 @@ describe('permission modes (integration)', () => {
     expect(events.find((e) => e.type === 'approval_required')?.reason).toMatch(/always asks/)
   })
 
-  it('Auto: the judge allows a clearly requested write', async () => {
+  it('Auto: routine project work (a write inside the project) runs without asking anyone', async () => {
     setPermissionMode('auto')
-    queue = [write, { content: '{"decision":"allow","reason":"The operator asked to write this file."}' }, { content: 'Written.' }]
+    queue = [write, { content: 'Written.' }]
     const events = await run('write hello to out.txt')
-    expect(events.find((e) => e.type === 'auto_decision')).toMatchObject({ decision: 'allowed', by: 'judge' })
+    expect(events.some((e) => e.type === 'approval_required')).toBe(false)
+    expect(events.find((e) => e.type === 'auto_decision')).toMatchObject({ decision: 'allowed', by: 'routine' })
     expect(fs.readFileSync(path.join(root, 'out.txt'), 'utf8')).toBe('hello')
+    expect(recentAudit(1)[0]).toMatchObject({ tool: 'fs_write', mode: 'auto', decision: 'allowed', by: 'routine' })
+  })
+
+  it('Auto: the judge allows what is not routine (deleting a file)', async () => {
+    setPermissionMode('auto')
+    fs.writeFileSync(path.join(root, 'old.txt'), 'x')
+    queue = [del, { content: '{"decision":"allow","reason":"The operator asked to delete this file."}' }, { content: 'Deleted.' }]
+    const events = await run('delete old.txt')
+    expect(events.find((e) => e.type === 'auto_decision')).toMatchObject({ decision: 'allowed', by: 'judge' })
+    expect(fs.existsSync(path.join(root, 'old.txt'))).toBe(false)
   })
 
   it('Capabilities "Always ask" wins even when permissions are off — even for a read-only tool', async () => {
@@ -198,20 +210,22 @@ describe('permission modes (integration)', () => {
 
   it('Capabilities "Judge decides" uses the judge even in Ask mode (no card when it allows)', async () => {
     setPermissionMode('ask')
-    setToolPolicy('fs_write', 'judge')
-    queue = [write, { content: '{"decision":"allow","reason":"Clearly requested."}' }, { content: 'Written.' }]
-    const events = await run('write hello to out.txt')
-    setToolPolicy('fs_write', 'default')
+    setToolPolicy('fs_delete', 'judge')
+    fs.writeFileSync(path.join(root, 'old.txt'), 'x')
+    queue = [del, { content: '{"decision":"allow","reason":"Clearly requested."}' }, { content: 'Deleted.' }]
+    const events = await run('delete old.txt')
+    setToolPolicy('fs_delete', 'default')
     expect(events.some((e) => e.type === 'approval_required')).toBe(false)
     expect(events.find((e) => e.type === 'auto_decision')).toMatchObject({ decision: 'allowed', by: 'judge' })
-    expect(fs.readFileSync(path.join(root, 'out.txt'), 'utf8')).toBe('hello')
+    expect(fs.existsSync(path.join(root, 'old.txt'))).toBe(false)
   })
 
   it('Auto: when the judge says ask, the operator is asked', async () => {
     setPermissionMode('auto')
-    queue = [write, { content: '{"decision":"ask","reason":"Not clearly requested."}' }]
+    fs.writeFileSync(path.join(root, 'old.txt'), 'x')
+    queue = [del, { content: '{"decision":"ask","reason":"Deleting was not requested."}' }]
     const events = await run('tell me about files')
-    expect(events.find((e) => e.type === 'approval_required')?.reason).toMatch(/judge asked you: Not clearly requested/)
-    expect(fs.existsSync(path.join(root, 'out.txt'))).toBe(false)
+    expect(events.find((e) => e.type === 'approval_required')?.reason).toMatch(/judge asked you: Deleting was not requested/)
+    expect(fs.existsSync(path.join(root, 'old.txt'))).toBe(true)
   })
 })

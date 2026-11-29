@@ -6,6 +6,8 @@ import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const cfg = fs.mkdtempSync(path.join(os.tmpdir(), 'hermione-market-'))
 process.env.HERMIONE_CONFIG_DIR = cfg
+// AutoClip is tested in tests/autoclip.test.ts; keep the real install out of these defaults.
+process.env.AUTOCLIP_DIR = path.join(cfg, 'no-autoclip')
 
 // Defaults must not dial out in tests: record the connectors instead of starting them.
 const added: any[] = []

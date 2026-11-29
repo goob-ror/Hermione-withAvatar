@@ -1,6 +1,7 @@
 import type { ChatMessage, Emit } from './types'
 import { hiddenReason } from './modelFilter'
 import { splitThinking, ThinkTagSplitter } from './thinkSplit'
+import { withImagePayloads } from './images'
 
 /**
  * OpenAI-compatible transport.
@@ -304,7 +305,19 @@ function toCustomMessages(messages: ChatMessage[]): any[] {
   // Remember the ids of the last assistant turn so orphan tool messages still address something.
   let pendingIds: string[] = []
 
-  for (const m of messages) {
+  for (const m of withImagePayloads(messages)) {
+    // Pictures go as OpenAI content parts (vision models read them; others answer 400).
+    if (m.role === 'user' && m.imageData?.length) {
+      out.push({
+        role: 'user',
+        content: [
+          ...(m.content ? [{ type: 'text', text: m.content }] : []),
+          ...m.imageData.map((img) => ({ type: 'image_url', image_url: { url: `data:${img.mime};base64,${img.base64}` } })),
+        ],
+      })
+      continue
+    }
+
     if (m.role === 'tool') {
       const id = (m as any).tool_call_id || pendingIds.shift() || `call_${out.length}`
       out.push({ role: 'tool', tool_call_id: id, content: m.content })
@@ -429,7 +442,13 @@ export async function openaiChat(opts: CustomChatOptions, emit: Emit): Promise<C
 
   if (!res.ok || !res.body) {
     const detail = await res.text().catch(() => '')
-    const hint = res.status === 401 || res.status === 403 ? ' — check the API token' : ''
+    const sentImages = payload.messages.some((m: any) => Array.isArray(m.content))
+    const hint =
+      res.status === 401 || res.status === 403
+        ? ' — check the API token'
+        : sentImages && res.status >= 400 && res.status < 500 && /image|vision|multimodal|content.*(type|part)|unsupported/i.test(detail)
+          ? ' — this model may not accept images; pick a vision model'
+          : ''
     throw new Error(`${opts.model} via ${new URL(url).host} failed (${res.status})${hint}: ${detail.slice(0, 300)}`)
   }
 

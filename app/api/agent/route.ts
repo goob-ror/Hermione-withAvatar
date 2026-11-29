@@ -14,6 +14,8 @@ import {
 import { listModels } from '@/lib/agent/openai'
 import { z } from 'zod'
 import { id, Mode, parseBody, ThinkingEffort } from '@/lib/http/validate'
+import { DATA_URL, MAX_IMAGES, saveImage } from '@/lib/agent/images'
+import { splitMessage } from '@/lib/attachments'
 
 /**
  * GET /api/agent — health of the ACTIVE provider plus its model list.
@@ -63,18 +65,29 @@ export async function GET(req: NextRequest) {
 const AgentBody = z.object({
   sessionId: id(),
   model: id(),
-  message: z.string().max(100_000).refine((s) => s.trim().length > 0, 'message is required'),
+  // Pasted text attachments ride inside the message (lib/attachments.ts), so it can be long.
+  message: z.string().max(400_000).default(''),
+  /** Pictures as data: URLs (PNG, JPEG, WebP, GIF), already scaled down by the app. */
+  images: z.array(z.string().max(12_000_000).regex(DATA_URL, 'must be a PNG, JPEG, WebP or GIF data URL')).max(MAX_IMAGES).optional(),
   thinkingEffort: ThinkingEffort.default('low'),
   providerId: id().optional(),
   mode: Mode.optional(),
   retry: z.boolean().optional(),
-})
+}).refine((b) => b.message.trim().length > 0 || !!b.images?.length, { message: 'message is required', path: ['message'] })
 
 export async function POST(req: NextRequest) {
   const parsed = await parseBody(req, AgentBody)
   if (!parsed.ok) return parsed.response
   const { sessionId, model, message, thinkingEffort, providerId } = parsed.data
   const body = parsed.data
+
+  // Store pasted pictures first, so a bad one changes nothing in the session.
+  let images: string[] = []
+  try {
+    images = body.retry ? [] : (body.images ?? []).map(saveImage)
+  } catch (err: any) {
+    return NextResponse.json({ error: `could not attach the image: ${err?.message ?? err}` }, { status: 400 })
+  }
 
   const resolvedProvider = providerId ?? activeProviderId()
   // Remember the pick so this provider reopens on the same model next time.
@@ -88,7 +101,10 @@ export async function POST(req: NextRequest) {
   const session = ensureSession(sessionId, model, '', resolvedProvider, mode)
 
   // "@<folder>" in the operator's own message: this session now works in that folder.
-  const mention = body.retry ? { folder: undefined, problems: [] as string[] } : parseFolderMention(message, configDir())
+  // Only what you typed counts — not text inside a pasted attachment.
+  const mention = body.retry
+    ? { folder: undefined, problems: [] as string[] }
+    : parseFolderMention(splitMessage(message).text, configDir())
   const switched = !!mention.folder && mention.folder !== session.workspace
   if (mention.folder) {
     session.workspace = mention.folder
@@ -115,7 +131,11 @@ export async function POST(req: NextRequest) {
       ...(switched ? [`[The app switched this session's project folder to ${session.workspace}.]`] : []),
       ...mention.problems.map((p) => `[The app could not use an @ folder: ${p}.]`),
     ]
-    session.messages.push({ role: 'user', content: notes.length ? `${message}\n\n${notes.join('\n')}` : message })
+    session.messages.push({
+      role: 'user',
+      content: notes.length ? `${message}\n\n${notes.join('\n')}`.trim() : message,
+      ...(images.length ? { images } : {}),
+    })
   }
 
   return agentStream((emit, signal) => {

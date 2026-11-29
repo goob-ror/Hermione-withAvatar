@@ -1,5 +1,5 @@
 import { addConnector } from './connectors'
-import { RECOMMENDED } from './defaults'
+import { recommendedList } from './defaults'
 import { browseMarketplaces, installMarketSkill, type MarketPlugin, type MarketSkill } from './marketplace'
 import { installPlugin } from './plugins'
 import { fillTemplate, getRegistryServer, planInstall, searchRegistry, type InstallPlan } from './registry'
@@ -35,7 +35,7 @@ function applyInputs(plan: Pick<InstallPlan, 'inputs'>, inputs: Inputs): { env: 
 export async function installRef(ref: string, inputs: Inputs = {}): Promise<string> {
   const r = ref.trim()
   if (r.startsWith('connector:')) {
-    const rec = RECOMMENDED.find((x) => x.ref === r && x.connector)
+    const rec = recommendedList().find((x) => x.ref === r && x.connector)
     if (!rec) throw new Error(`unknown recommended connector ${r}`)
     const c = rec.connector!
     const { env, headers } = applyInputs({ inputs: c.inputs ?? [] }, inputs)
@@ -143,7 +143,7 @@ export async function browseRegistry(q: string, cursor?: string) {
 export function recommended() {
   const caps = loadCapabilities()
   const skills = new Set(listSkills().map((s) => s.name.toLowerCase()))
-  return RECOMMENDED.map((r) => ({
+  return recommendedList().map((r) => ({
     ref: r.ref,
     kind: r.kind,
     title: r.title,

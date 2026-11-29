@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react'
 import { Check, Copy, RotateCcw, Square, ThumbsDown, ThumbsUp, Volume2 } from 'lucide-react'
 import { currentSpeaker, speak, SPEAK_EVENT, stopSpeaking } from '@/lib/voice/speaker'
 import { outsideTags } from '@/lib/tts/expression'
+import { copyText } from '@/lib/clipboard'
 
 export type Rating = 'up' | 'down'
 
@@ -52,13 +53,9 @@ export function ReplyActions({
   }, [id])
 
   const copy = async () => {
-    try {
-      await navigator.clipboard.writeText(text)
-      setCopied(true)
-      setTimeout(() => setCopied(false), 1500)
-    } catch {
-      /* clipboard blocked */
-    }
+    if (!(await copyText(text))) return
+    setCopied(true)
+    setTimeout(() => setCopied(false), 1500)
   }
 
   // Hermione's VoxCPM2 voice when available, else the browser's; one speaker at a time.

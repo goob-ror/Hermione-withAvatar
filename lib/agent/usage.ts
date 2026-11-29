@@ -83,6 +83,10 @@ export function usageToday(): { day: string; total: UsageTotals; byProvider: Rec
 
 /** ~4 characters per token — only used when the provider reports nothing. */
 export function estimateTokens(messages: ChatMessage[], output: string): { input: number; output: number } {
-  const chars = messages.reduce((n, m) => n + m.content.length + (m.tool_calls ? JSON.stringify(m.tool_calls).length : 0), 0)
+  // A picture costs roughly 1k tokens (≈4k characters) on most vision models.
+  const chars = messages.reduce(
+    (n, m) => n + m.content.length + (m.tool_calls ? JSON.stringify(m.tool_calls).length : 0) + (m.images?.length ?? 0) * 4000,
+    0,
+  )
   return { input: Math.ceil(chars / 4), output: Math.ceil(output.length / 4) }
 }

@@ -61,7 +61,7 @@ function followWorkspace(t: SharedTerminal) {
   sysText(t, `[now in ${want}]\n`)
 }
 
-function shellFor(): string {
+export function shellFor(): string {
   if (process.platform === 'win32') {
     // git-bash is what the surrounding tooling uses; fall back to cmd.
     const candidates = [process.env.SHELL, 'C:/Program Files/Git/bin/bash.exe', 'bash']
@@ -164,6 +164,24 @@ function spawnShell(t: SharedTerminal) {
 
   t.proc = proc
   sysText(t, `[terminal ready · ${shell} · ${cwd}]\n`)
+}
+
+/** End a conversation's terminal for good (its shell tree is killed, nothing respawns). */
+export function closeTerminal(sessionId: string): boolean {
+  const t = TERMINALS.get(sessionId)
+  if (!t) return false
+  TERMINALS.delete(sessionId)
+  const pid = t.proc?.pid
+  t.proc = null
+  if (pid) {
+    try {
+      if (process.platform === 'win32') spawn('taskkill', ['/pid', String(pid), '/T', '/F'], { windowsHide: true })
+      else process.kill(pid, 'SIGKILL')
+    } catch {
+      /* already gone */
+    }
+  }
+  return true
 }
 
 export function getTerminal(sessionId: string): SharedTerminal {

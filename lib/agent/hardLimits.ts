@@ -44,8 +44,9 @@ const PAGE_SENSITIVE = /\b(?:pay|payment|checkout|check out|buy|purchase|order|p
 const CARD_NUMBER = /(?:\d[ -]?){13,19}/
 
 export function hardLimit(tool: string, args: Record<string, any> = {}): HardLimit | undefined {
-  if (tool === 'shell_run' || tool === 'terminal_run') {
-    const cmd = String(args.command ?? '')
+  if (tool === 'shell_run' || tool === 'terminal_run' || tool === 'process_start' || tool === 'process_input') {
+    // process_input text goes to a running program's stdin — often a shell or REPL, so screen it too.
+    const cmd = String(args.command ?? args.text ?? '')
     for (const [re, reason] of BLOCK) if (re.test(cmd)) return { level: 'block', reason }
     for (const [re, reason] of ASK) if (re.test(cmd)) return { level: 'ask', reason }
     return undefined

@@ -1,103 +1,78 @@
 import fs from 'fs'
 import path from 'path'
 import type { ToolDef } from '@/lib/agent/types'
-import { jobDir, renderClip, type Beat } from '@/lib/media/render'
+import { autoclipExportsDir, autoclipFile } from '@/lib/capabilities/autoclip'
 import { agentAttachFile, agentOpen, liveAvailable } from '@/lib/browser/live'
-import { voiceLangFor } from '@/lib/tts/language'
 
 /**
- * Content Forge production tools.
- *   clip_render — the script's beats → a finished 1080×1920 MP4 (free, local).
- *   clip_upload — assisted upload: opens the platform's upload page in the
- *                 operator's live browser and attaches the clip. The operator
- *                 checks everything and presses Publish themselves.
+ * Clips come from AutoClip (its MCP tools: mcp__autoclip__clip_video,
+ * clip_job_status, list_clips…). These two tools put a finished clip in front
+ * of the operator: clip_show plays it in the chat, clip_upload attaches it on
+ * the platform's upload page.
  */
 
-const MAX_BEATS = 12
+const MAX_SHOWN = 12
 
-export function parseBeats(raw: unknown): Beat[] | null {
-  if (!Array.isArray(raw)) return null
-  const beats: Beat[] = []
-  for (const r of raw.slice(0, MAX_BEATS)) {
-    const vo = String((r as any)?.vo ?? (r as any)?.voiceover ?? (r as any)?.text ?? '').replace(/\s+/g, ' ').trim()
-    if (!vo) continue
-    const onScreen = String((r as any)?.on_screen ?? (r as any)?.onScreen ?? '').replace(/\s+/g, ' ').trim()
-    const broll = String((r as any)?.broll ?? (r as any)?.b_roll ?? '').replace(/\s+/g, ' ').trim()
-    const seconds = Number((r as any)?.seconds)
-    beats.push({
-      vo: vo.slice(0, 500),
-      ...(onScreen ? { onScreen: onScreen.slice(0, 80) } : {}),
-      ...(broll ? { broll: broll.slice(0, 80) } : {}),
-      ...(Number.isFinite(seconds) && seconds > 0 ? { seconds: Math.min(20, seconds) } : {}),
-    })
-  }
-  return beats.length ? beats : null
+export function clipUrl(file: string): string {
+  return `/api/media/autoclip?file=${encodeURIComponent(file)}`
 }
 
-export const clipRender: ToolDef = {
-  name: 'clip_render',
+export const clipShow: ToolDef = {
+  name: 'clip_show',
   description:
-    'Render a finished vertical short (1080×1920 MP4, ~15–60 s) from your script: VoxCPM2 voiceover per beat (English, or Indonesian for Indonesian scripts), free Pexels stock footage per beat, ' +
-    'word-by-word captions and the ON-SCREEN text, levelled audio, plus a cover frame. The operator sees a player in the chat. ' +
-    'Pass the beats in order. Takes about a minute. Runs automatically.',
-  group: 'inspect',
+    'Show finished AutoClip clips in the chat as video players (with a download button). Pass each clip\'s local MP4 path from list_clips / clip_job_status, with its title and length. ' +
+    'Show the clips you recommend after a clip job is done, best first.',
+  group: 'browse',
   tier: 'auto',
   parameters: {
     type: 'object',
     properties: {
-      title: { type: 'string', description: 'Working title of the clip' },
-      beats: {
+      clips: {
         type: 'array',
-        description: `The script, in order (1–${MAX_BEATS} beats)`,
+        description: `The clips to show (1–${MAX_SHOWN})`,
         items: {
           type: 'object',
           properties: {
-            vo: { type: 'string', description: 'What the voice says in this beat (in the audience language)' },
-            on_screen: { type: 'string', description: 'Short text overlay at the top (optional, a few words)' },
-            broll: { type: 'string', description: 'Stock footage to search for, in simple ENGLISH words, e.g. "person typing laptop office"' },
-            seconds: { type: 'number', description: 'Minimum length of the beat (optional)' },
+            file: { type: 'string', description: 'The local MP4 path AutoClip gave' },
+            title: { type: 'string' },
+            seconds: { type: 'number', description: 'Length in seconds (optional)' },
+            note: { type: 'string', description: 'One short line: the hook or why it works (optional)' },
           },
-          required: ['vo'],
+          required: ['file'],
         },
       },
-      language: { type: 'string', description: 'Two-letter language of the voiceover, e.g. "id" (helps caption timing)' },
     },
-    required: ['title', 'beats'],
+    required: ['clips'],
   },
   async run(args, ctx) {
-    const beats = parseBeats(args.beats)
-    if (!beats) return { ok: false, output: 'beats must be a list of {vo, on_screen?, broll?}' }
-    const title = String(args.title ?? 'clip').replace(/\s+/g, ' ').trim().slice(0, 100) || 'clip'
-    const language = /^[a-z]{2}$/i.test(String(args.language ?? '')) ? String(args.language).toLowerCase() : undefined
-    try {
-      // English by default; Indonesian only for Content Forge clips whose script is Indonesian.
-      const voiceLang = voiceLangFor({ purpose: 'clip', mode: ctx.mode, text: beats.map((b) => b.vo).join(' ') })
-      const r = await renderClip({ title, beats, language: language ?? voiceLang, voiceLang, mode: ctx.mode })
+    const list = Array.isArray(args.clips) ? args.clips.slice(0, MAX_SHOWN) : []
+    if (!list.length) return { ok: false, output: 'clips must be a list of {file, title?, seconds?}' }
+    const shown: string[] = []
+    const missing: string[] = []
+    for (const c of list as Record<string, unknown>[]) {
+      const file = autoclipFile(String(c.file ?? ''))
+      if (!file) {
+        missing.push(String(c.file ?? '(no file)'))
+        continue
+      }
+      const title = String(c.title ?? '').replace(/\s+/g, ' ').trim().slice(0, 100) || path.basename(file, '.mp4')
+      const seconds = Number(c.seconds)
       ctx.emit({
         type: 'clip_ready',
-        jobId: r.jobId,
-        title: r.title,
-        duration: r.duration,
-        video: `/api/media/clip/${r.jobId}/clip.mp4`,
-        cover: `/api/media/clip/${r.jobId}/cover.jpg`,
-        warnings: r.warnings,
+        id: file,
+        title,
+        duration: Number.isFinite(seconds) && seconds > 0 ? seconds : undefined,
+        video: clipUrl(file),
+        note: c.note ? String(c.note).slice(0, 200) : undefined,
       })
-      return {
-        ok: true,
-        output: [
-          `Rendered "${r.title}" — ${r.duration.toFixed(1)} s, 1080×1920. The operator can watch it in the chat.`,
-          `job_id: ${r.jobId} (use it with clip_upload)`,
-          `file: ${r.file}`,
-          `voice: VoxCPM2 (${r.voiceLang === 'id' ? 'Indonesian' : 'English'})`,
-          `captions timed by: ${r.captionTiming === 'whisper' ? 'Groq Whisper' : 'estimate (add a free Groq key in Clip setup for exact timing)'}`,
-          r.credits.length ? `Stock footage credits (put them in the description):\n${r.credits.map((c) => `- ${c}`).join('\n')}` : 'No stock footage used.',
-          r.warnings.length ? `Notes:\n${r.warnings.map((w) => `- ${w}`).join('\n')}` : '',
-        ]
-          .filter(Boolean)
-          .join('\n'),
-      }
-    } catch (err: any) {
-      return { ok: false, output: `Could not render the clip: ${err?.message ?? err}` }
+      shown.push(title)
+    }
+    if (!shown.length) return { ok: false, output: `None of those are AutoClip clips (MP4 files under ${autoclipExportsDir()}): ${missing.join(', ')}` }
+    return {
+      ok: true,
+      output:
+        `Showing ${shown.length} clip${shown.length === 1 ? '' : 's'} in the chat: ${shown.join('; ')}.` +
+        (missing.length ? `\nSkipped (not an AutoClip clip): ${missing.join(', ')}` : ''),
     }
   },
 }
@@ -110,7 +85,7 @@ const UPLOAD_PAGES: Record<string, string> = {
 export const clipUpload: ToolDef = {
   name: 'clip_upload',
   description:
-    'Assisted upload of a rendered clip: opens the platform\'s upload page (YouTube Shorts or TikTok) in the operator\'s live browser, where they are signed in, and attaches the clip file. ' +
+    'Assisted upload of a finished AutoClip clip: opens the platform\'s upload page (YouTube Shorts or TikTok) in the operator\'s live browser, where they are signed in, and attaches the clip file. ' +
     'Then fill the title/description fields with page_act from your package, and STOP — never click Publish/Post; tell the operator to review and publish. ' +
     'For Instagram it opens the site and gives the operator the file location. Needs the operator\'s approval.',
   group: 'browse',
@@ -118,16 +93,14 @@ export const clipUpload: ToolDef = {
   parameters: {
     type: 'object',
     properties: {
-      job_id: { type: 'string', description: 'The job_id clip_render returned' },
+      file: { type: 'string', description: 'The clip\'s local MP4 path from AutoClip (list_clips)' },
       platform: { type: 'string', enum: ['youtube', 'tiktok', 'instagram'] },
     },
-    required: ['job_id', 'platform'],
+    required: ['file', 'platform'],
   },
   async run(args, ctx) {
-    const jobId = String(args.job_id ?? '').trim()
-    if (!/^[a-z0-9-]{1,80}$/.test(jobId)) return { ok: false, output: 'unknown job_id' }
-    const file = path.join(jobDir(jobId), 'clip.mp4')
-    if (!fs.existsSync(file)) return { ok: false, output: `no rendered clip for ${jobId} — run clip_render first` }
+    const file = autoclipFile(String(args.file ?? '').trim())
+    if (!file || !fs.existsSync(file)) return { ok: false, output: `not an AutoClip clip — pass an MP4 path under ${autoclipExportsDir()} from list_clips` }
     if (!liveAvailable()) return { ok: false, output: 'the live browser is not available, so uploads must be done by hand' }
     const platform = String(args.platform ?? '')
 
@@ -138,7 +111,7 @@ export const clipUpload: ToolDef = {
         ok: r.ok,
         output:
           `Opened Instagram in the preview. Instagram has no direct upload page, so the operator clicks Create → Post and picks the clip:\n${file}\n` +
-          '(Reels must be 9:16 — this clip already is.)',
+          '(Reels must be 9:16.)',
       }
     }
     const url = UPLOAD_PAGES[platform]
