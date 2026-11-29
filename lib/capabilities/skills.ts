@@ -124,7 +124,9 @@ export function findSkill(name: string): Skill | undefined {
 
 /** The full instructions of an enabled skill. */
 export function skillBody(skill: Skill): string {
-  const { body } = parseSkillMd(fs.readFileSync(path.join(skill.dir, 'SKILL.md'), 'utf8'))
+  const { body: raw } = parseSkillMd(fs.readFileSync(path.join(skill.dir, 'SKILL.md'), 'utf8'))
+  // {{SKILL_DIR}} → the skill's own folder, so its scripts run from any project.
+  const body = raw.replaceAll('{{SKILL_DIR}}', skill.dir.replace(/\\/g, '/'))
   return body.length > MAX_SKILL_CHARS ? `${body.slice(0, MAX_SKILL_CHARS)}\n… truncated` : body
 }
 

@@ -1,0 +1,34 @@
+---
+name: documents
+description: Write and design Word documents (.docx) and PDFs — reports, proposals, letters, manuals — with a cover page, table of contents, headers and footers, page numbers, numbered headings, tables, lists, callouts and images. Use whenever the operator asks for a document, report or PDF file.
+---
+
+# Documents (.docx → .pdf)
+
+You describe the document as JSON; a tested script builds it. Don't write python-docx or docx code yourself — the hard parts (page-number fields, headers/footers, the cover without them, the table of contents, table headers repeating across pages) are solved in the script.
+
+## Steps
+
+1. **Plan.** Who reads it and why? Pick: cover or not, contents (for 3+ sections), header/footer text, page size (A4 unless the operator is in the US: Letter). Ask with `ask_user` only if something important is unclear (audience, length, language).
+2. **Write the spec** with `fs_write` as a `.json` file in the folder where the document should end up (e.g. `reports/q4-report.json`). Read the format first: `skill_read documents SPEC.md`. Keep the writing real and specific — no filler, no lorem ipsum. Put images you need next to the spec.
+3. **Build it** with `shell_run`:
+   `node {{SKILL_DIR}}/make-document.mjs <path to spec.json>`
+   It writes `<name>.docx`, `<name>.pdf` (through Microsoft Word) and `<name>-preview/` (page-01.png … and sheet.png), and prints a JSON report: files, page count, the outline with the page each heading landed on, and warnings.
+4. **Look at it** — always, before you say it's done: `image_view` on `<name>-preview/sheet.png` (all pages), then the individual pages that matter (`page-03.png` …). Check:
+   - nothing is cut off, overflowing, or squeezed (tables, long words, images);
+   - headings aren't stranded at the bottom of a page; chapters start where you meant (`newPage`);
+   - the contents and page numbers look right; the cover has no header/footer;
+   - the warnings list is empty.
+5. **Fix and rebuild** by editing the spec (`fs_edit`) and running step 3 again. Two rounds at most for layout polish.
+6. **Hand it over:** the .pdf and .docx paths, page count, and one line on what's inside. Mention anything you couldn't do.
+
+## Good defaults
+- Body 11 pt Calibri (or the operator's house font), headings in one accent colour; justify only long-form prose.
+- Headings numbered (1, 1.1, 1.1.1) for reports; `"numberHeadings": false` for letters and short notes.
+- Tables: a header row, `widths` that fit the content (numbers right-aligned via `align`), a caption. Long tables are fine — the header row repeats on every page.
+- One idea per paragraph; bullets for lists of 3+; a callout for the one thing the reader must not miss.
+- Letters and one-pagers: no cover, no contents, `"footer": false` or a simple one.
+
+## If something fails
+- "PDF/preview step failed … Microsoft Word": the .docx is still good. Tell the operator; on a PC without Word, LibreOffice can convert it (`soffice --headless --convert-to pdf file.docx`).
+- A block type it doesn't know is skipped and listed in `warnings` — check SPEC.md for the right name.

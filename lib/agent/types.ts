@@ -6,6 +6,8 @@ export type ToolGroup = 'shell' | 'browse' | 'inspect'
 export interface ToolResult {
   ok: boolean
   output: string
+  /** Pictures for her to look at (stored names, lib/agent/images.ts): sent right after the result. */
+  images?: string[]
 }
 
 /** Everything a tool needs to reach back into the run it belongs to. */

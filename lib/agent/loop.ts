@@ -399,7 +399,7 @@ function previewOf(def: ToolDef, args: Record<string, any>): string | undefined 
   }
 }
 
-function pushToolMessage(session: Session, call: ToolCall, output: string, native: boolean) {
+function pushToolMessage(session: Session, call: ToolCall, output: string, native: boolean, images?: string[]) {
   if (native) {
     session.messages.push({
       role: 'tool',
@@ -407,6 +407,16 @@ function pushToolMessage(session: Session, call: ToolCall, output: string, nativ
       content: clamp(output),
       // Hosted gateways reject a tool message that does not address a call id.
       ...(call.providerCallId ? ({ tool_call_id: call.providerCallId } as any) : {}),
+    })
+    // Tool messages can't carry pictures (OpenAI format): they follow as a picture message.
+    if (images?.length) {
+      session.messages.push({ role: 'user', content: `[Images from ${call.tool}: look at them before you continue.]`, images })
+    }
+  } else if (images?.length) {
+    session.messages.push({
+      role: 'user',
+      content: `TOOL RESULT — ${call.tool}\n${clamp(output)}\n\nThe images are attached. Look at them, then reply with the next tool call as a json block, or the final answer in prose.`,
+      images,
     })
   } else {
     session.messages.push({
@@ -437,6 +447,7 @@ async function executeCall(session: Session, call: ToolCall, native: boolean, em
 
   let output: string
   let ok = false
+  let images: string[] | undefined
   try {
     // RTK compression of terminal output — the setting existed but never reached the tools.
     const settings = loadPhase1Settings()
@@ -451,12 +462,13 @@ async function executeCall(session: Session, call: ToolCall, native: boolean, em
     })
     ok = result.ok
     output = result.output
+    images = result.images
   } catch (err: any) {
     output = `tool threw: ${err?.message ?? String(err)}`
   }
 
   emit({ type: 'tool_result', callId: call.callId, tool: call.tool, ok, output: clamp(output) })
-  pushToolMessage(session, call, output, native)
+  pushToolMessage(session, call, output, native, images)
 }
 
 /**
@@ -627,15 +639,15 @@ async function executeQueue(
               rtkEnabled: settings.rtkEnabled,
               rtkLevel: settings.rtkLevel,
             })
-            return { ok: r.ok, output: r.output }
+            return { ok: r.ok, output: r.output, images: r.images }
           } catch (err: any) {
-            return { ok: false, output: `tool threw: ${err?.message ?? String(err)}` }
+            return { ok: false, output: `tool threw: ${err?.message ?? String(err)}`, images: undefined as string[] | undefined }
           }
         }),
       )
       batch.forEach((c, k) => {
         emit({ type: 'tool_result', callId: c.callId, tool: c.tool, ok: results[k].ok, output: clamp(results[k].output) })
-        pushToolMessage(session, c, results[k].output, native)
+        pushToolMessage(session, c, results[k].output, native, results[k].images)
       })
       i = end
       continue

@@ -1,6 +1,7 @@
 import type { ToolDef } from '@/lib/agent/types'
 import { toolPolicy, type ToolPolicy } from '@/lib/capabilities/store'
 import { fsDelete, fsEdit, fsList, fsRead, fsWrite } from './fs'
+import { imageView } from './view'
 import { fsGlob, fsGrep } from './code'
 import { gitCommit, gitDiff, gitLog, gitStatus } from './git'
 import { processInput, processList, processRead, processStart, processStop } from './process'
@@ -22,6 +23,7 @@ import { capabilitiesList, capabilitySuggest, marketplaceSearch, skillPropose, s
 export const TOOLS: ToolDef[] = [
   fsList,
   fsRead,
+  imageView,
   fsGlob,
   fsGrep,
   fsEdit,
