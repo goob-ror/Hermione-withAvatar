@@ -9,9 +9,10 @@ import { GREETING_LINES, MAX_GREETINGS, greetingDir, nextLine, pickGreeting } fr
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'hermione-greet-'))
 process.env.HERMIONE_CONFIG_DIR = dir
 
-const vox = vi.hoisted(() => ({ ready: true, made: [] as string[] }))
+const vox = vi.hoisted(() => ({ ready: true, installed: true, made: [] as string[] }))
 vi.mock('@/lib/tts/voxcpm', () => ({
   voxHealth: async () => ({ state: vox.ready ? 'ready' : 'starting' }),
+  voxInstalled: () => vox.installed,
 }))
 vi.mock('@/lib/tts/voiceAgent', () => ({
   voiceModel: () => null,
@@ -30,7 +31,9 @@ const settle = () => new Promise((r) => setTimeout(r, 20))
 beforeEach(() => {
   fs.rmSync(path.join(dir, 'voice-cache'), { recursive: true, force: true })
   vox.ready = true
+  vox.installed = true
   vox.made = []
+  fs.rmSync(path.join(dir, 'elevenlabs.json'), { force: true })
 })
 afterAll(() => fs.rmSync(dir, { recursive: true, force: true }))
 
@@ -90,5 +93,20 @@ describe('intro greeting cache', () => {
     const other = await pickGreeting('chat', 'Alex')
     expect(other).toMatchObject({ fresh: true, cached: 1 })
     expect(other!.text).toContain('Alex')
+  })
+
+  it('with the local voice off and ElevenLabs set up: drops the old clips and records new ones', async () => {
+    await pickGreeting('chat', 'Sam') // a clip in the local voice
+    await settle()
+    const before = fs.readdirSync(greetingDir('chat', 'Sam')).filter((f) => f.endsWith('.wav')).length
+    expect(before).toBeGreaterThan(0)
+
+    vox.installed = false
+    vox.ready = false // the local voice can't speak at all now
+    fs.writeFileSync(path.join(dir, 'elevenlabs.json'), JSON.stringify({ apiKey: 'test-key-123456', voiceId: 'v1', model: 'eleven_flash_v2_5', use: 'summaries', reserve: 300 }))
+    vox.made = []
+    const g = await pickGreeting('chat', 'Sam')
+    expect(g?.fresh).toBe(true) // the old clips no longer match the voice
+    expect(vox.made).toHaveLength(1) // recorded even though the local voice isn't ready
   })
 })
