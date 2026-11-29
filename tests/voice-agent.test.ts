@@ -84,3 +84,32 @@ describe('voiceLine', () => {
     expect(cleanVoiceReply('   ', 'All set.')).toBeNull()
   })
 })
+
+describe('voice helper speed', () => {
+  it('pauses summary rewrites after two timeouts in a row, so summaries are not delayed', async () => {
+    const { resetVoiceBreaker } = await import('@/lib/tts/voiceAgent')
+    resetVoiceBreaker()
+    const seen: any[] = []
+    const timeout = new Error('The operation was aborted due to timeout')
+    expect((await voiceLine('All tests pass.', 'summary', { model, complete: fake(timeout, seen) })).by).toBe('rules')
+    expect((await voiceLine('All tests pass.', 'summary', { model, complete: fake(timeout, seen) })).by).toBe('rules')
+    const third = await voiceLine('All tests pass.', 'summary', { model, complete: fake('Everything passes, sir.', seen) })
+    expect(third.by).toBe('rules')
+    expect(third.error).toMatch(/paused/)
+    expect(seen).toHaveLength(2) // the third call never reached the model
+    // Greetings are cached once, so they still try.
+    expect((await voiceLine('Hello.', 'greeting', { model, complete: fake('Hello, sir!', seen) })).by).toBe('model')
+    resetVoiceBreaker()
+    expect((await voiceLine('All tests pass.', 'summary', { model, complete: fake('Everything passes, sir.', seen) })).by).toBe('model')
+  })
+
+  it('one success clears the timeout count', async () => {
+    const { resetVoiceBreaker } = await import('@/lib/tts/voiceAgent')
+    resetVoiceBreaker()
+    const timeout = new Error('timed out')
+    await voiceLine('A.', 'summary', { model, complete: fake(timeout) })
+    await voiceLine('B.', 'summary', { model, complete: fake('B, sir.') })
+    await voiceLine('C.', 'summary', { model, complete: fake(timeout) })
+    expect((await voiceLine('D.', 'summary', { model, complete: fake('D, sir.') })).by).toBe('model')
+  })
+})

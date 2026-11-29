@@ -26,11 +26,51 @@ let audioCtx: AudioContext | null = null
 /** Streamed pieces scheduled on audioCtx (stopped by stopSpeaking). */
 let streamSources: AudioBufferSourceNode[] = []
 /**
- * Seconds to buffer before playing a stream. Generation runs ~1.2x real time,
- * so a longer line needs a bigger head start to play without a gap:
- * ~0.6 s + a quarter of its estimated length (speech ≈ 14 characters/s), ≤ 4 s.
+ * Seconds to buffer before playing a stream, from how fast this machine
+ * actually generates speech (`speed` = seconds of audio per second of work).
+ * Slower than real time, a line of D seconds needs D·(1/speed − 1) of head
+ * start to play without a gap (+20% margin); faster than real time, just a
+ * small cushion. Speech ≈ 14 characters/s. Between 0.35 s and 4 s.
  */
-export const streamLead = (chars: number) => Math.min(4, 0.6 + 0.25 * (chars / 14))
+export const streamLead = (chars: number, speed = DEFAULT_SPEED) => {
+  const seconds = chars / 14
+  const need = speed >= 1 ? 0 : seconds * (1 / speed - 1) * 1.2
+  return Math.min(4, Math.max(0.35, 0.35 + need))
+}
+
+/** RTX 4060 Laptop measured ~0.85x real time; learned per machine from then on. */
+const DEFAULT_SPEED = 0.85
+const SPEED_KEY = 'hermione-voice-speed'
+let learnedSpeed: number | null = null
+
+/** This machine's generation speed (learned from past streams, kept in localStorage). */
+export function voiceSpeed(): number {
+  if (learnedSpeed !== null) return learnedSpeed
+  try {
+    const saved = Number(localStorage.getItem(SPEED_KEY))
+    learnedSpeed = saved > 0.2 && saved < 10 ? saved : DEFAULT_SPEED
+  } catch {
+    learnedSpeed = DEFAULT_SPEED
+  }
+  return learnedSpeed
+}
+
+/**
+ * Fold one measured stream into the estimate (moving average, leaning slow so
+ * a lucky run never causes a gap). Short or cached streams say nothing useful.
+ */
+export function recordVoiceSpeed(audioSeconds: number, workSeconds: number) {
+  if (audioSeconds < 2 || workSeconds <= 0.2) return
+  const measured = audioSeconds / workSeconds
+  if (measured > 5) return // came from the voice cache
+  const prev = voiceSpeed()
+  learnedSpeed = measured < prev ? 0.5 * prev + 0.5 * measured : 0.8 * prev + 0.2 * measured
+  try {
+    localStorage.setItem(SPEED_KEY, learnedSpeed.toFixed(3))
+  } catch {
+    /* keep it for this page */
+  }
+}
 /** Re-buffer this much if playback ever catches up with generation. */
 const REBUFFER_S = 0.9
 
@@ -179,7 +219,10 @@ async function streamChunks(chunks: string[], gen: number): Promise<boolean> {
   }
 
   // One head start for the whole utterance: the timeline is continuous across chunks.
-  let lead = streamLead(chunks.reduce((n, c) => n + c.length, 0))
+  let lead = streamLead(
+    chunks.reduce((n, c) => n + c.length, 0),
+    voiceSpeed(),
+  )
   for (let i = 0; i < chunks.length; i++) {
     if (gen !== generation) return true
     let res: Response
@@ -199,6 +242,9 @@ async function streamChunks(chunks: string[], gen: number): Promise<boolean> {
     }
     const rate = Number(res.headers.get('X-Sample-Rate')) || 48000
     const reader = res.body.getReader()
+    // Speed measurement: audio produced vs time since the first bytes arrived.
+    let firstAt = 0
+    let samplesIn = 0
     let carry: Uint8Array | null = null // an odd trailing byte between reads
     let pending: Float32Array[] = []
     let pendingLen = 0
@@ -234,6 +280,8 @@ async function streamChunks(chunks: string[], gen: number): Promise<boolean> {
         carry = bytes.slice(-1)
         bytes = bytes.slice(0, -1)
       }
+      if (!firstAt) firstAt = performance.now()
+      samplesIn += bytes.length / 2
       const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)
       const f = new Float32Array(bytes.length / 2)
       for (let k = 0; k < f.length; k++) f[k] = view.getInt16(k * 2, true) / 32768
@@ -251,6 +299,7 @@ async function streamChunks(chunks: string[], gen: number): Promise<boolean> {
       } else schedule(f, rate)
     }
     if (pendingLen) flush()
+    if (firstAt) recordVoiceSpeed(samplesIn / rate, (performance.now() - firstAt) / 1000)
   }
   // Wait for the scheduled audio to finish (or to be stopped).
   while (gen === generation && ctx.currentTime < next) {
@@ -408,7 +457,9 @@ export async function speak(text: string, id = 'auto', opts: { localOnly?: boole
   }
   try {
     // Streaming first (starts in ~1 s); the WAV path below if it can't start.
-    if (available && (await streamChunks(chunkText(text, 280), gen))) return
+    // Big pieces (the service takes up to 600 characters): fewer request
+    // boundaries, each of which costs a moment of GPU setup mid-sentence.
+    if (available && (await streamChunks(chunkText(text, 560), gen))) return
     if (gen !== generation) return
     if (available) {
       let next = fetchWav(chunks[0])

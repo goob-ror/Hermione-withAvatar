@@ -168,3 +168,25 @@ describe('speaking quickly with the slower voice', () => {
     expect(speechChunks(summary, false)).toEqual([summary])
   })
 })
+
+describe('stream buffering follows the measured voice speed', () => {
+  it('buffers just enough for a slower-than-real-time voice, little for a fast one', async () => {
+    const { streamLead } = await import('@/lib/voice/speaker')
+    // 140 chars ≈ 10 s of speech at 0.85x → needs ~1.76 s, +20% margin, + 0.35 cushion.
+    expect(streamLead(140, 0.85)).toBeCloseTo(0.35 + 10 * (1 / 0.85 - 1) * 1.2, 2)
+    expect(streamLead(140, 1.3)).toBe(0.35)
+    expect(streamLead(5000, 0.5)).toBe(4)
+    // The old fixed formula buffered 3.1 s for the same line.
+    expect(streamLead(140, 0.85)).toBeLessThan(2.8)
+  })
+
+  it('learns the speed, leaning slow, and ignores cached or tiny streams', async () => {
+    const { recordVoiceSpeed, voiceSpeed } = await import('@/lib/voice/speaker')
+    const start = voiceSpeed()
+    recordVoiceSpeed(1, 0.5) // too short to say anything
+    recordVoiceSpeed(8, 0.05) // from the cache
+    expect(voiceSpeed()).toBe(start)
+    recordVoiceSpeed(6, 10) // 0.6x: a slow run pulls the estimate down by half the gap
+    expect(voiceSpeed()).toBeCloseTo(0.5 * start + 0.3, 5)
+  })
+})

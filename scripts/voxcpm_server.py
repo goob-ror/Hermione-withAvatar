@@ -160,16 +160,17 @@ def _target(text, style, lang):
     return caches["clone"], text
 
 
-def speak(text, style="", lang=DEFAULT_LANG):
+def speak(text, style="", lang=DEFAULT_LANG, steps=None):
     lang = lang if lang in LANGS else DEFAULT_LANG
-    key = f"{lang}|{style}|{text}"
+    steps = steps or STEPS
+    key = f"{lang}|{style}|{steps}|{text}"
     if key in cache:
         cache.move_to_end(key)
         return cache[key]
     prompt_cache, line = _target(text, style, lang)
     with gpu:
         wav, _, _ = model.tts_model.generate_with_prompt_cache(
-            target_text=line, prompt_cache=prompt_cache, inference_timesteps=STEPS, cfg_value=2.0, retry_badcase=True
+            target_text=line, prompt_cache=prompt_cache, inference_timesteps=steps, cfg_value=2.0, retry_badcase=True
         )
     data = to_wav(wav.squeeze(0).float().cpu().numpy(), state["sample_rate"])
     remember(key, data)
@@ -182,12 +183,13 @@ def remember(key, data):
         cache.popitem(last=False)
 
 
-def speak_stream(text, style="", lang=DEFAULT_LANG):
+def speak_stream(text, style="", lang=DEFAULT_LANG, steps=None):
     """Yield 16-bit PCM chunks as they are generated (cached lines come in one piece)."""
     import numpy as np
 
     lang = lang if lang in LANGS else DEFAULT_LANG
-    key = f"{lang}|{style}|{text}"
+    steps = steps or STEPS
+    key = f"{lang}|{style}|{steps}|{text}"
     if key in cache:
         cache.move_to_end(key)
         data = cache[key]
@@ -197,7 +199,7 @@ def speak_stream(text, style="", lang=DEFAULT_LANG):
     parts = []
     with gpu:
         for wav, _, _ in model.tts_model.generate_with_prompt_cache_streaming(
-            target_text=line, prompt_cache=prompt_cache, inference_timesteps=STEPS, cfg_value=2.0
+            target_text=line, prompt_cache=prompt_cache, inference_timesteps=steps, cfg_value=2.0
         ):
             chunk = (np.clip(wav.squeeze(0).float().cpu().numpy(), -1.0, 1.0) * 32767).astype("<i2").tobytes()
             parts.append(chunk)
@@ -234,6 +236,9 @@ class Handler(BaseHTTPRequestHandler):
             text = " ".join(str(req.get("text", "")).split())[:MAX_CHARS]
             style = " ".join(str(req.get("style", "")).split())[:120]
             lang = str(req.get("lang") or DEFAULT_LANG).lower()
+            # Diffusion steps per chunk: fewer = faster, rougher. Default VOXCPM_STEPS.
+            steps = req.get("steps")
+            steps = max(4, min(20, int(steps))) if isinstance(steps, (int, float)) else None
             if not text:
                 return self.send_json(400, {"error": "text is required"})
             t = time.time()
@@ -242,11 +247,11 @@ class Handler(BaseHTTPRequestHandler):
                 self.send_header("Content-Type", "application/octet-stream")
                 self.send_header("X-Sample-Rate", str(state["sample_rate"]))
                 self.end_headers()
-                for chunk in speak_stream(text, style, lang):
+                for chunk in speak_stream(text, style, lang, steps):
                     self.wfile.write(chunk)
                     self.wfile.flush()
                 return
-            data = speak(text, style, lang)
+            data = speak(text, style, lang, steps)
             self.send_response(200)
             self.send_header("Content-Type", "audio/wav")
             self.send_header("Content-Length", str(len(data)))

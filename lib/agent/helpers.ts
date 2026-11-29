@@ -59,7 +59,7 @@ export function mainModel(): HelperModel | null {
 }
 
 /** A provider that lists Claude Haiku (4.5 preferred), active provider first. */
-async function findHaiku(): Promise<HelperModel | null> {
+export async function findHaiku(): Promise<HelperModel | null> {
   const groups = await allProviderModels(false).catch(() => [])
   const active = activeProviderId()
   const ordered = [...groups].sort((a, b) => (a.providerId === active ? -1 : b.providerId === active ? 1 : 0))

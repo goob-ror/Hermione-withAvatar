@@ -1,5 +1,5 @@
 import { completeText } from '@/lib/agent/complete'
-import { chosenHelper, fastOpts, GEMINI_FLASH_LITE, geminiLite, mainModel } from '@/lib/agent/helpers'
+import { chosenHelper, fastOpts, findHaiku, GEMINI_FLASH_LITE, geminiLite, mainModel } from '@/lib/agent/helpers'
 import { addressAsSir, ALLOWED_TAGS, expressive, sanitizeTags, stripTags, upbeat } from './expression'
 
 /**
@@ -98,6 +98,29 @@ export interface VoiceLine {
   error?: string
 }
 
+/**
+ * The model to actually call. The main chat model is a last resort: it is
+ * usually a big model that can't answer a summary in ~3 s, so a fast Haiku
+ * on any provider goes first (same default as the worker and judge helpers).
+ */
+export async function resolveVoiceModel(base: VoiceModel | null = voiceModel()): Promise<VoiceModel | null> {
+  if (!base || base.source !== 'main') return base
+  const haiku = await findHaiku().catch(() => null)
+  return haiku ? { providerId: haiku.providerId, model: haiku.model, source: 'main' } : base
+}
+
+/**
+ * Circuit breaker: after two timeouts in a row the helper is skipped for a
+ * while, so a slow model doesn't add 3 s of silence before every summary.
+ */
+const SKIP_AFTER_TIMEOUTS = 2
+const SKIP_FOR_MS = 10 * 60_000
+const breaker = { timeouts: 0, skipUntil: 0 }
+export function resetVoiceBreaker() {
+  breaker.timeouts = 0
+  breaker.skipUntil = 0
+}
+
 /** Rewrite `text` for speaking. Never throws; falls back to the rules. */
 export async function voiceLine(
   text: string,
@@ -108,7 +131,9 @@ export async function voiceLine(
   const fallback = (error?: string): VoiceLine => ({ text: ruleLine(text, style), by: 'rules', ms: Date.now() - started, ...(error ? { error } : {}) })
   const original = stripTags(text).trim()
   if (!original) return fallback()
-  const model = opts.model === undefined ? voiceModel() : opts.model
+  // Summaries are time-critical; greetings are rewritten once and cached, so they always try.
+  if (style === 'summary' && Date.now() < breaker.skipUntil) return fallback('voice helper paused after repeated timeouts')
+  const model = opts.model === undefined ? await resolveVoiceModel() : opts.model
   if (!model) return fallback()
   try {
     const out = await (opts.complete ?? completeText)({
@@ -121,10 +146,16 @@ export async function voiceLine(
       // A rewrite needs no deliberation: Gemini's thinking takes it from ~1 s to ~5 s.
       ...fastOpts({ ...model, source: 'default' }),
     })
+    breaker.timeouts = 0
     const line = cleanVoiceReply(out.text, original)
     if (!line) return fallback('the reply did not pass the checks')
     return { text: line, by: 'model', model: `${out.providerId}::${out.model}`, ms: Date.now() - started }
   } catch (err: any) {
-    return fallback(err?.message ?? String(err))
+    const message = err?.message ?? String(err)
+    if (/timeout|timed out|aborted/i.test(message) && ++breaker.timeouts >= SKIP_AFTER_TIMEOUTS) {
+      breaker.skipUntil = Date.now() + SKIP_FOR_MS
+      breaker.timeouts = 0
+    }
+    return fallback(message)
   }
 }

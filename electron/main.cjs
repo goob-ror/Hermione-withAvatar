@@ -21,6 +21,11 @@ const net = require('net')
 const path = require('path')
 
 const PREFERRED_PORT = Number(process.env.HERMIONE_PORT) || 3210
+
+// Draw the window on the integrated GPU (laptops with two GPUs) so the RTX's
+// memory and time stay free for her voice model: with ~8 GB of VRAM, the voice
+// slows down sharply once other apps fill it. HERMIONE_GPU=high reverses this.
+if (process.env.HERMIONE_GPU !== 'high') app.commandLine.appendSwitch('force_low_power_gpu')
 const HOTKEY = 'Control+Alt+H'
 
 /** Where Hermione lives: HERMIONE_HOME, else the folder recorded at packaging, else this repo. */
