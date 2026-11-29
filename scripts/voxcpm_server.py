@@ -258,10 +258,36 @@ class Handler(BaseHTTPRequestHandler):
             self.send_json(500, {"error": str(e)})
 
 
+def watch_parent(pid):
+    """Exit when the app that started us dies (even a crash), so the model never
+    stays loaded on the GPU with nobody to stop it."""
+    def wait():
+        if os.name == "nt":
+            import ctypes
+            SYNCHRONIZE = 0x00100000
+            handle = ctypes.windll.kernel32.OpenProcess(SYNCHRONIZE, False, pid)
+            if not handle:
+                log(f"parent {pid} is already gone; stopping")
+                os._exit(0)
+            ctypes.windll.kernel32.WaitForSingleObject(handle, 0xFFFFFFFF)
+        else:
+            while True:
+                time.sleep(2)
+                if os.getppid() != pid:
+                    break
+        log("the app stopped; unloading the voice")
+        os._exit(0)
+
+    threading.Thread(target=wait, daemon=True).start()
+
+
 def main():
     p = argparse.ArgumentParser()
     p.add_argument("--port", type=int, default=8765)
+    p.add_argument("--parent-pid", type=int, default=0, help="exit when this process ends")
     args = p.parse_args()
+    if args.parent_pid:
+        watch_parent(args.parent_pid)
     server = ThreadingHTTPServer(("127.0.0.1", args.port), Handler)
     threading.Thread(target=load, daemon=True).start()
     log(f"listening on 127.0.0.1:{args.port}")

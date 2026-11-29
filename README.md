@@ -114,6 +114,23 @@ Every setting is documented in [`.env.example`](./.env.example).
 
 Open [http://localhost:3000](http://localhost:3000)
 
+### Desktop app (Windows)
+
+```bash
+corepack pnpm desktop            # run the desktop app from this folder
+corepack pnpm desktop:pack       # build dist-desktop/win-unpacked/Hermione.exe
+corepack pnpm desktop:installer  # also build dist-desktop/Hermione Setup <version>.exe
+```
+
+The app runs Hermione's production server from **this folder**, so sessions, providers,
+memories and the VoxCPM voice stay where they are (move the folder → rebuild the exe, or set
+`HERMIONE_HOME`). It rebuilds by itself when the source is newer than the last build.
+
+- Closing the window keeps her in the tray so the voice model stays loaded; tray → **Quit** stops everything.
+- **Ctrl+Alt+H** shows / hides her from anywhere.
+- The server and the voice service stop on their own if the app crashes — the GPU memory is always freed.
+- Logs: `%APPDATA%\Hermione\logs\server.log` (tray → Open logs folder). Port 3210 by default (`HERMIONE_PORT`).
+
 ---
 
 ## 🔧 Configuration

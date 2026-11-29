@@ -94,7 +94,8 @@ export async function ensureVox(): Promise<void> {
   if (proc.child && proc.child.exitCode === null) return
   if (await health()) return // already running (e.g. survived a hot reload)
   if (proc.failedAt && Date.now() - proc.failedAt < RETRY_AFTER_MS) return
-  const child = spawn(PYTHON, [SCRIPT, '--port', String(PORT)], {
+  // --parent-pid: the service exits by itself if this server dies, crash included.
+  const child = spawn(PYTHON, [SCRIPT, '--port', String(PORT), '--parent-pid', String(process.pid)], {
     cwd: ROOT,
     windowsHide: true,
     env: {

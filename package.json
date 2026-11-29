@@ -1,8 +1,11 @@
 {
-  "name": "Hermione AI Agent",
+  "name": "hermione",
+  "productName": "Hermione",
   "version": "0.6.0",
   "private": true,
   "packageManager": "pnpm@12.3.4",
+  "description": "Hermione, a local AI agent with a Live2D avatar and voice",
+  "main": "electron/main.cjs",
   "scripts": {
     "dev": "next dev",
     "build": "next build",
@@ -15,7 +18,10 @@
     "format:check": "prettier --check .",
     "check": "pnpm typecheck && pnpm lint && pnpm test && pnpm check:publish",
     "check:publish": "node scripts/publish-check.mjs",
-    "bench": "node bench/run.mjs"
+    "bench": "node bench/run.mjs",
+    "desktop": "electron .",
+    "desktop:pack": "node scripts/desktop-pack.mjs",
+    "desktop:installer": "node scripts/desktop-pack.mjs --installer"
   },
   "dependencies": {
     "@base-ui/react": "^1.5.0",
@@ -54,11 +60,51 @@
     "@types/node": "^24",
     "@types/react": "^19",
     "@types/react-dom": "^19",
+    "electron": "^37.10.3",
+    "electron-builder": "^26.18.0",
     "eslint": "^10.14.0",
     "postcss": "^8.5",
     "prettier": "^3.9.10",
     "tailwindcss": "^4.3.3",
     "typescript": "5.7.3",
     "vitest": "^5.1.0"
+  },
+  "build": {
+    "appId": "local.hermione.app",
+    "productName": "Hermione",
+    "directories": {
+      "output": "dist-desktop",
+      "buildResources": "electron"
+    },
+    "files": [
+      "electron/main.cjs",
+      "electron/splash.html",
+      "electron/icon.png",
+      "package.json",
+      "!node_modules/**"
+    ],
+    "extraResources": [
+      {
+        "from": "electron/hermione-home.json",
+        "to": "hermione-home.json"
+      }
+    ],
+    "npmRebuild": false,
+    "nodeGypRebuild": false,
+    "asar": true,
+    "win": {
+      "icon": "electron/icon.png",
+      "target": [
+        "dir"
+      ]
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "Hermione"
+    }
   }
 }

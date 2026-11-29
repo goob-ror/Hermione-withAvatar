@@ -109,3 +109,7 @@ __pycache__/
 
 # Coding bench results (local measurements)
 bench/results/
+
+# Desktop app build output
+dist-desktop/
+electron/hermione-home.json
