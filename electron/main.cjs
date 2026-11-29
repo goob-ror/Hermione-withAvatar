@@ -15,6 +15,7 @@
  */
 const { app, BrowserWindow, Menu, Tray, dialog, globalShortcut, nativeImage, session, shell } = require('electron')
 const { spawn, spawnSync } = require('child_process')
+const crypto = require('crypto')
 const fs = require('fs')
 const net = require('net')
 const path = require('path')
@@ -48,6 +49,8 @@ let splash = null
 let tray = null
 let server = null
 let serverUrl = ''
+/** Per-launch access token: only this app's window (cookie) can use the server. See proxy.ts. */
+const ACCESS_TOKEN = crypto.randomBytes(32).toString('hex')
 let quitting = false
 let trayHintShown = false
 
@@ -193,7 +196,12 @@ async function startServer() {
   server = nodeSpawn([NEXT_BIN(), 'start', '-p', String(port), '-H', '127.0.0.1'], {
     stdio: ['ignore', 'pipe', 'pipe'],
     // HERMIONE_DESKTOP_PID: the server exits by itself if this app dies (instrumentation.ts).
-    env: { NODE_ENV: 'production', HERMIONE_DESKTOP: '1', HERMIONE_DESKTOP_PID: String(process.pid) },
+    env: {
+      NODE_ENV: 'production',
+      HERMIONE_DESKTOP: '1',
+      HERMIONE_DESKTOP_PID: String(process.pid),
+      HERMIONE_ACCESS_TOKEN: ACCESS_TOKEN,
+    },
   })
   log(`server pid ${server.pid} on ${serverUrl} (home ${HOME})`)
   server.stdout.on('data', (b) => log(b.toString().trimEnd()))
@@ -231,7 +239,7 @@ async function restartServer() {
   try {
     if (mainWindow) mainWindow.loadFile(path.join(__dirname, 'splash.html'))
     await startServer()
-    mainWindow?.loadURL(serverUrl)
+    if (mainWindow) await loadApp()
   } catch (err) {
     fail(err)
   }
@@ -324,7 +332,19 @@ function createWindow() {
     }
   })
   mainWindow.on('closed', () => (mainWindow = null))
-  mainWindow.loadURL(serverUrl)
+  loadApp().catch((err) => fail(err))
+}
+
+/** Give the window its access cookie (the port can change between launches), then load. */
+async function loadApp() {
+  await session.defaultSession.cookies.set({
+    url: serverUrl,
+    name: 'hermione_session',
+    value: ACCESS_TOKEN,
+    httpOnly: true,
+    sameSite: 'strict',
+  })
+  await mainWindow.loadURL(serverUrl)
 }
 
 function toggleWindow() {
@@ -349,7 +369,8 @@ function createTray() {
       { label: 'Show Hermione', click: showWindow },
       { label: `Show / hide: ${HOTKEY.replace('Control', 'Ctrl')}`, enabled: false },
       { type: 'separator' },
-      { label: 'Open in browser', click: () => serverUrl && shell.openExternal(serverUrl) },
+      // The token rides once in the URL; the server swaps it for a cookie and drops it from the address.
+      { label: 'Open in browser', click: () => serverUrl && shell.openExternal(`${serverUrl}/?hermione_token=${ACCESS_TOKEN}`) },
       { label: 'Open logs folder', click: () => shell.openPath(LOG_DIR) },
       { label: 'Restart Hermione', click: () => restartServer() },
       { type: 'separator' },
