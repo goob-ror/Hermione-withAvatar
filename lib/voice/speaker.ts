@@ -15,6 +15,8 @@ import { addressAsSir, stripTags } from '@/lib/tts/expression'
  */
 
 export const SPEAK_EVENT = 'hermione-speaking'
+/** What a line is: the server lets ElevenLabs speak the kinds chosen in its settings. */
+export type LineKind = 'summary' | 'question' | 'thinking' | 'read' | 'greeting'
 const VOICE_KEY = 'hermione-voice'
 const VOICE_EVENT = 'hermione-voice'
 
@@ -193,7 +195,7 @@ export function stopSpeaking() {
  * False when streaming can't start (no Web Audio, sound blocked until the page
  * is clicked, voice not ready) so the caller uses the WAV path instead.
  */
-async function streamChunks(chunks: string[], gen: number): Promise<boolean> {
+async function streamChunks(chunks: string[], gen: number, kind?: LineKind): Promise<boolean> {
   const Ctx = typeof window !== 'undefined' ? window.AudioContext : undefined
   if (!Ctx) return false
   audioCtx ??= new Ctx()
@@ -219,10 +221,9 @@ async function streamChunks(chunks: string[], gen: number): Promise<boolean> {
   }
 
   // One head start for the whole utterance: the timeline is continuous across chunks.
-  let lead = streamLead(
-    chunks.reduce((n, c) => n + c.length, 0),
-    voiceSpeed(),
-  )
+  const totalChars = chunks.reduce((n, c) => n + c.length, 0)
+  let lead = streamLead(totalChars, voiceSpeed())
+  let leadSet = false
   for (let i = 0; i < chunks.length; i++) {
     if (gen !== generation) return true
     let res: Response
@@ -230,7 +231,7 @@ async function streamChunks(chunks: string[], gen: number): Promise<boolean> {
       res = await fetch('/api/tts/stream', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ text: chunks[i] }),
+        body: JSON.stringify({ text: chunks[i], kind }),
       })
     } catch {
       if (i === 0) return false
@@ -241,6 +242,13 @@ async function streamChunks(chunks: string[], gen: number): Promise<boolean> {
       continue
     }
     const rate = Number(res.headers.get('X-Sample-Rate')) || 48000
+    // ElevenLabs streams faster than real time: a small cushion is enough, and
+    // only her local voice's runs teach us this machine's speed.
+    const engineName = res.headers.get('X-Voice-Engine') || 'voxcpm'
+    if (!leadSet) {
+      leadSet = true
+      if (engineName === 'elevenlabs') lead = streamLead(totalChars, 3)
+    }
     const reader = res.body.getReader()
     // Speed measurement: audio produced vs time since the first bytes arrived.
     let firstAt = 0
@@ -299,7 +307,7 @@ async function streamChunks(chunks: string[], gen: number): Promise<boolean> {
       } else schedule(f, rate)
     }
     if (pendingLen) flush()
-    if (firstAt) recordVoiceSpeed(samplesIn / rate, (performance.now() - firstAt) / 1000)
+    if (firstAt && engineName === 'voxcpm') recordVoiceSpeed(samplesIn / rate, (performance.now() - firstAt) / 1000)
   }
   // Wait for the scheduled audio to finish (or to be stopped).
   while (gen === generation && ctx.currentTime < next) {
@@ -445,7 +453,7 @@ export async function greet(mode: 'chat' | 'forge', name: string, fallback: stri
  * `localOnly`: only Hermione's own voice — if VoxCPM2 can't say it, stay
  * silent rather than switch to the browser's voice (used for thinking lines).
  */
-export async function speak(text: string, id = 'auto', opts: { localOnly?: boolean } = {}): Promise<void> {
+export async function speak(text: string, id = 'auto', opts: { localOnly?: boolean; kind?: LineKind } = {}): Promise<void> {
   stopSpeaking()
   const gen = generation
   setSpeaking(id)
@@ -459,7 +467,8 @@ export async function speak(text: string, id = 'auto', opts: { localOnly?: boole
     // Streaming first (starts in ~1 s); the WAV path below if it can't start.
     // Big pieces (the service takes up to 600 characters): fewer request
     // boundaries, each of which costs a moment of GPU setup mid-sentence.
-    if (available && (await streamChunks(chunkText(text, 560), gen))) return
+    const kind = opts.kind ?? (id === 'greeting' ? 'greeting' : id === 'thinking' ? 'thinking' : id === 'auto' ? 'question' : 'read')
+    if (available && (await streamChunks(chunkText(text, 560), gen, kind))) return
     if (gen !== generation) return
     if (available) {
       let next = fetchWav(chunks[0])
@@ -484,7 +493,7 @@ export async function speak(text: string, id = 'auto', opts: { localOnly?: boole
  */
 export function speakThinking(text: string) {
   if (!voiceEnabled() || !text.trim() || speakingId) return
-  void speak(text, 'thinking', { localOnly: true })
+  void speak(text, 'thinking', { localOnly: true, kind: 'thinking' })
 }
 
 /**
@@ -513,10 +522,10 @@ async function polished(text: string, style: 'summary'): Promise<string> {
 export function speakAuto(text: string, style?: 'summary') {
   if (!voiceEnabled() || !text.trim()) return
   if (speakingId && speakingId !== 'auto') return
-  if (!style) return void speak(text, 'auto')
+  if (!style) return void speak(text, 'auto', { kind: 'question' })
   void polished(text, style).then((line) => {
     // Something else started speaking while the line was being written: don't cut it off.
     if (speakingId && speakingId !== 'auto') return
-    void speak(line, 'auto')
+    void speak(line, 'auto', { kind: 'summary' })
   })
 }

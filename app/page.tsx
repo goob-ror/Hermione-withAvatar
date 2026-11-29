@@ -64,6 +64,7 @@ import { TokenCounter, EMPTY_USAGE, type UsageSum } from '@/components/TokenCoun
 import { ContextMeter } from '@/components/ContextMeter'
 import { ModelPicker } from '@/components/ModelPicker'
 import { InterruptToggle, MicButton } from '@/components/VoiceInput'
+import { VoiceSettings } from '@/components/VoiceSettings'
 import { SharedTerminal } from '@/components/SharedTerminal'
 import { WelcomeScreen } from '@/components/WelcomeScreen'
 import { AvatarRemark } from '@/components/AvatarRemark'
@@ -2145,6 +2146,7 @@ export default function Page() {
                   {voice.enabled ? <Volume2 className="size-3.5" /> : <VolumeX className="size-3.5" />}
                   Voice
                 </button>
+                <VoiceSettings />
                 <InterruptToggle />
                 <HelperModels groups={modelGroups} />
                 <TokenCounter chat={chatUsage} today={todayUsage} />

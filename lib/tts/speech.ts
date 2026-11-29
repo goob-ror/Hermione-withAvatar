@@ -1,6 +1,7 @@
 import { cleanForSpeech } from './audio'
 import { addressAsSir, expressionsEnabled, expressive, sanitizeTags, stripTags, upbeat } from './expression'
 import { voxHealth, voxInstalled, voxSpeak, voxStream, type VoxHealth } from './voxcpm'
+import { elevenStream, type LineKind } from './elevenlabs'
 import type { VoiceLang } from './language'
 
 /**
@@ -51,7 +52,15 @@ export function styleFor(tagged: string, opts: { greeting?: boolean } = {}): str
   return ''
 }
 
-type SpeakOpts = { purpose?: 'live' | 'clip'; signal?: AbortSignal; lang?: VoiceLang; mode?: 'chat' | 'forge'; greeting?: boolean }
+type SpeakOpts = {
+  purpose?: 'live' | 'clip'
+  signal?: AbortSignal
+  lang?: VoiceLang
+  mode?: 'chat' | 'forge'
+  greeting?: boolean
+  /** What the line is (summary, thinking …): decides whether ElevenLabs speaks it. */
+  kind?: LineKind
+}
 
 /** What VoxCPM2 is actually sent: the cleaned line, its language and delivery style. */
 export function prepareLine(text: string, opts: SpeakOpts = {}): { line: string; lang: VoiceLang; style: string } {
@@ -76,13 +85,24 @@ export async function speak(text: string, opts: SpeakOpts = {}): Promise<Speech>
   return { wav, engine: 'voxcpm' }
 }
 
-/** Live speech as a stream of 16-bit PCM (starts playing in ~1 s instead of after the whole line). */
-export async function speakStream(text: string, opts: SpeakOpts = {}): Promise<{ body: ReadableStream<Uint8Array>; sampleRate: number }> {
+/**
+ * Live speech as a stream of 16-bit PCM (starts playing in ~1 s instead of after
+ * the whole line). ElevenLabs speaks the kinds of line chosen in its settings
+ * while the month's budget lasts; everything else, and any fallback, is VoxCPM2.
+ */
+export async function speakStream(
+  text: string,
+  opts: SpeakOpts = {},
+): Promise<{ body: ReadableStream<Uint8Array>; sampleRate: number; engine: 'voxcpm' | 'elevenlabs' }> {
   const { line, lang, style } = prepareLine(text, opts)
+  if (opts.purpose !== 'clip') {
+    const cloud = await elevenStream(line, { kind: opts.kind, lang, signal: opts.signal })
+    if (cloud) return { body: cloud.body, sampleRate: cloud.sampleRate, engine: 'elevenlabs' }
+  }
   if (!voxInstalled()) throw new Error('no voice is available (VoxCPM2 is not installed in tools/voxcpm)')
   const out = await voxStream(line, { waitMs: LIVE_WAIT_MS, signal: opts.signal, lang, style })
   if (!out) throw new Error(why(await voxHealth()))
-  return out
+  return { ...out, engine: 'voxcpm' }
 }
 
 /** The PCM samples and format of a WAV, wherever its "data" chunk sits. */
