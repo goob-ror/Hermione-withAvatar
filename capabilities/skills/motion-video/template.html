@@ -100,6 +100,17 @@
   <p class="fade" style="--d: 0.5s">example.com · @handle</p>
 </section>
 
+<!-- ---------- Sound: placed on the timeline, mixed into the video by the renderer ----------
+     Uncomment what this video needs (paths are relative to this file). Record the voice first
+     (voice_record), then set each scene's --in/--out around its line.
+<audio data-track="music" src="music.wav" data-volume="0.5" data-loop></audio>
+<audio data-track="voice" src="vo-01.wav" data-start="0.5"></audio>
+<audio data-track="voice" src="vo-02.wav" data-start="3.8"></audio>
+<audio data-track="sfx" src="sfx/whoosh.wav" data-start="3.35" data-volume="0.6"></audio>
+<audio data-track="sfx" src="sfx/tick.wav" data-start="7.3" data-volume="0.4"></audio>
+<audio data-track="sfx" src="sfx/pop.wav" data-start="10.1" data-volume="0.7"></audio>
+-->
+
 <script>
   /* ---------- Helpers ---------- */
   const clamp = (v, lo = 0, hi = 1) => Math.min(hi, Math.max(lo, v))

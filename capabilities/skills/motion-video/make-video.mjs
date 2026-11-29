@@ -126,12 +126,58 @@ async function render() {
     return { still, t: round(last / fps), width, height, warnings }
   }
 
+  // The encoder lives in its own page (a secure file:// one, so WebCodecs is there).
+  const encPage = await ctx.newPage()
+  const encHtml = path.join(os.tmpdir(), `hermione-encoder-${process.pid}.html`)
+  writeFileSync(encHtml, '<!doctype html><title>encoder</title>')
+  await encPage.goto(pathToFileURL(encHtml).href)
+  rmSync(encHtml, { force: true })
+  await encPage.addScriptTag({ path: muxerScript })
+  await encPage.addScriptTag({ content: ENCODER })
+
+  // Sound: the page's <audio data-track=…> elements, read and decoded up front.
+  const tracks = []
+  for (const t of await page.evaluate(() => window.__hv.audioTracks())) {
+    const label = t.src ? decodeURIComponent(t.src.split('/').pop() || t.src) : '(no src)'
+    let bytes = null
+    try {
+      if (!t.src) throw new Error('no src')
+      if (t.src.startsWith('file:')) bytes = readFileSync(fileURLToPath(t.src))
+      else if (/^https?:/.test(t.src)) {
+        const r = await fetch(t.src, { signal: AbortSignal.timeout(30_000) })
+        if (!r.ok) throw new Error(`HTTP ${r.status}`)
+        bytes = Buffer.from(await r.arrayBuffer())
+      } else throw new Error('unsupported address')
+    } catch (err) {
+      warnings.push(`sound ${label}: could not read it (${err?.message ?? err}) — left out`)
+      continue
+    }
+    tracks.push({ ...t, label, path: t.src.startsWith('file:') ? fileURLToPath(t.src) : t.src, bytes })
+  }
+  if (tracks.length) {
+    const lens = await encPage.evaluate(
+      (files) => window.__enc.decode(files),
+      tracks.map((t) => t.bytes.toString('base64')),
+    )
+    tracks.forEach((t, i) => {
+      t.index = i
+      t.fileSeconds = lens[i].seconds ?? 0
+      if (lens[i].error) warnings.push(`sound ${t.label}: cannot decode (${lens[i].error}) — use WAV, MP3 or OGG`)
+      delete t.bytes
+    })
+  }
+  const playable = tracks.filter((t) => t.fileSeconds > 0)
+  /** Where a track ends without the video cutting it (looped music has no end of its own). */
+  const naturalEnd = (t) => t.start + (t.length ?? Math.max(0, t.fileSeconds - t.trim))
+
   if (!Number.isFinite(duration)) {
     const auto = await page.evaluate(() => window.__hv.autoDuration())
-    if (auto > 0) {
-      duration = Math.round((auto + 0.5) * 100) / 100 // half a second of hold at the end
+    const audioEnd = Math.max(0, ...playable.filter((t) => t.kind !== 'music' && !t.loop).map(naturalEnd))
+    const end = Math.max(auto, audioEnd)
+    if (end > 0) {
+      duration = Math.round((end + 0.5) * 100) / 100 // half a second of hold at the end
       warnings.push(
-        `no duration set — used ${duration} s from the CSS animations (set duration= in <meta name="video">)`,
+        `no duration set — used ${duration} s from the ${audioEnd > auto ? 'voice/sound effects' : 'CSS animations'} (set duration= in <meta name="video">)`,
       )
     } else {
       duration = 5
@@ -142,21 +188,71 @@ async function render() {
   }
   duration = clamp(duration, 0.1, 180)
   const frameCount = Math.max(1, Math.round(duration * fps))
+  const videoSeconds = frameCount / fps
 
-  // The encoder lives in its own page (a secure file:// one, so WebCodecs is there).
-  const encPage = await ctx.newPage()
-  const encHtml = path.join(os.tmpdir(), `hermione-encoder-${process.pid}.html`)
-  writeFileSync(encHtml, '<!doctype html><title>encoder</title>')
-  await encPage.goto(pathToFileURL(encHtml).href)
-  rmSync(encHtml, { force: true })
-  await encPage.addScriptTag({ path: muxerScript })
-  await encPage.addScriptTag({ content: ENCODER })
   const bitrate = Math.round(clamp(bitrateMbps ? bitrateMbps * 1e6 : width * height * fps * 0.12, 1e6, 50e6))
-  const codec = await encPage.evaluate(([w, h, f, b]) => window.__enc.init(w, h, f, b), [width, height, fps, bitrate])
-  if (!codec) {
+  const codecs = await encPage.evaluate(
+    ([w, h, f, b, a]) => window.__enc.init(w, h, f, b, a),
+    [width, height, fps, bitrate, playable.length > 0],
+  )
+  if (!codecs) {
     throw new Error(
       `this browser (${chromePath}) has no video encoder (WebCodecs H.264/VP9/AV1). Use Google Chrome or Microsoft Edge (set CHROME_PATH).`,
     )
+  }
+  const codec = codecs.video
+
+  let audio = null
+  if (playable.length) {
+    if (!codecs.audio) warnings.push('this browser has no audio encoder (AAC/Opus) — the video was made without sound')
+    const plan = playable.map((t) => {
+      const end = Math.min(
+        videoSeconds,
+        t.loop || t.length != null ? t.start + (t.length ?? videoSeconds) : naturalEnd(t),
+      )
+      if (t.start >= videoSeconds)
+        warnings.push(`sound ${t.label} starts at ${t.start} s, after the video ends (${round(videoSeconds)} s)`)
+      else if (t.kind !== 'music' && !t.loop && naturalEnd(t) > videoSeconds + 0.05)
+        warnings.push(
+          `sound ${t.label} is cut off: it runs to ${round(naturalEnd(t))} s but the video ends at ${round(videoSeconds)} s — make the video longer`,
+        )
+      return {
+        index: t.index,
+        kind: t.kind,
+        start: t.start,
+        end,
+        volume: t.volume,
+        trim: t.trim,
+        fadeIn: t.fadeIn,
+        fadeOut: t.fadeOut,
+        loop: t.loop,
+        duck: t.duck,
+      }
+    })
+    const voices = plan.filter((t) => t.kind === 'voice').sort((x, y) => x.start - y.start)
+    for (let k = 1; k < voices.length; k++) {
+      if (voices[k].start < voices[k - 1].end - 0.05)
+        warnings.push(
+          `voice lines overlap at ${round(voices[k].start)} s (${tracks[voices[k - 1].index].label} and ${tracks[voices[k].index].label})`,
+        )
+    }
+    const levels = await encPage.evaluate(([p, d]) => window.__enc.mix(p, d), [plan, videoSeconds])
+    audio = {
+      codec: codecs.audio,
+      peak: round(levels.peak),
+      loudness: round(20 * Math.log10(Math.max(1e-6, levels.rms))),
+      tracks: plan.map((t) => ({
+        kind: t.kind,
+        file: tracks[t.index].path,
+        start: round(t.start),
+        end: round(t.end),
+        volume: t.volume,
+        ...(t.loop ? { loop: true } : {}),
+      })),
+      wave: levels.wave,
+    }
+    if (levels.rms > 0 && 20 * Math.log10(levels.rms) < -32)
+      warnings.push('the sound is very quiet overall — raise data-volume')
   }
 
   // Preview frames: evenly spaced, plus the poster.
@@ -201,8 +297,19 @@ async function render() {
     sheet = path.join(previewDir, 'sheet.jpg')
     await makeSheet(ctx, previews, sheet)
   }
+  let soundTimeline = null
+  if (!flags['no-preview'] && audio) {
+    soundTimeline = path.join(previewDir, 'sound.png')
+    await makeSoundTimeline(ctx, audio, previews, videoSeconds, soundTimeline)
+  }
 
-  for (const e of [...errors].slice(0, 10)) warnings.push(e)
+  // The page loading its own <audio> files is noise: the sound is read here and reported above.
+  const soundUrls = new Set(tracks.map((t) => t.src))
+  const audioNoise = (e) =>
+    /net::ERR_ABORTED|Failed to load resource/.test(e) ||
+    [...soundUrls].some((u) => e.includes(u)) ||
+    /could not load .*\.(wav|mp3|ogg|m4a|aac|flac)\b/i.test(e)
+  for (const e of [...errors].filter((e) => !audioNoise(e)).slice(0, 10)) warnings.push(e)
   if (hashes.size === 1 && frameCount > 1)
     warnings.push(
       'every frame is identical — nothing moves. Check the animations start (classes, delays, renderFrame).',
@@ -223,11 +330,59 @@ async function render() {
     distinctFrames: hashes.size,
     codec,
     bitrate,
+    audio: audio ? { codec: audio.codec, peak: audio.peak, loudness: audio.loudness, tracks: audio.tracks } : null,
+    soundTimeline,
     bytes: bytes.length,
     renderSeconds: round((Date.now() - started) / 1000),
     browser: chromePath,
     warnings,
   }
+}
+
+/**
+ * The sound as a picture: one lane per track (kind, file, start–end), the mixed
+ * waveform under them, a ruler in seconds and the preview frames' times —
+ * so she can check that voice, effects and music land where the visuals are.
+ */
+async function makeSoundTimeline(ctx, audio, frames, seconds, file) {
+  const W = 1600
+  const left = 230
+  const lane = 30
+  const x = (t) => left + ((W - left - 20) * t) / seconds
+  const colors = { voice: '#7cc4ff', music: '#c39bff', sfx: '#ffcf7a' }
+  const esc = (v) => String(v).replace(/[<&>"]/g, (c) => `&#${c.charCodeAt(0)};`)
+  let y = 40
+  let svg = ''
+  for (let t = 0; t <= seconds + 1e-6; t += seconds > 40 ? 5 : 1) {
+    svg += `<line x1="${x(t)}" y1="24" x2="${x(t)}" y2="9999" stroke="#2a2830"/><text x="${x(t) + 3}" y="18" fill="#8e8791" font-size="12">${round(t)}s</text>`
+  }
+  for (const f of frames)
+    svg += `<line x1="${x(f.t)}" y1="24" x2="${x(f.t)}" y2="9999" stroke="#5a4a30" stroke-dasharray="3 3"/>`
+  for (const t of audio.tracks) {
+    const c = colors[t.kind] ?? '#9fe0a8'
+    const name = path.basename(String(t.file))
+    svg += `<text x="10" y="${y + 19}" fill="${c}" font-size="13">${esc(t.kind)} · ${esc(name.length > 22 ? name.slice(0, 21) + '…' : name)}</text>`
+    svg += `<rect x="${x(t.start)}" y="${y + 4}" width="${Math.max(2, x(t.end) - x(t.start))}" height="${lane - 8}" rx="4" fill="${c}" opacity="0.75"/>`
+    svg += `<text x="${x(t.start) + 5}" y="${y + 19}" fill="#111" font-size="12">${round(t.start)}–${round(t.end)} s${t.loop ? ' (loop)' : ''} · vol ${t.volume}</text>`
+    y += lane
+  }
+  const waveTop = y + 14
+  const waveH = 120
+  const mid = waveTop + waveH / 2
+  svg += `<text x="10" y="${mid + 4}" fill="#d7d2cf" font-size="13">mix · peak ${audio.peak} · ${audio.loudness} dB</text>`
+  const pts = audio.wave.map((v, i) => [left + ((W - left - 20) * i) / audio.wave.length, v])
+  svg += `<path d="M${pts.map(([px, v]) => `${px.toFixed(1)},${(mid - (v * waveH) / 2).toFixed(1)}`).join('L')}L${pts
+    .reverse()
+    .map(([px, v]) => `${px.toFixed(1)},${(mid + (v * waveH) / 2).toFixed(1)}`)
+    .join('L')}Z" fill="#e7c78d" opacity="0.85"/>`
+  const H = waveTop + waveH + 20
+  const page = await ctx.newPage()
+  await page.setViewportSize({ width: W, height: H })
+  await page.setContent(
+    `<!doctype html><style>body{margin:0;background:#111;font-family:system-ui,sans-serif}</style><svg width="${W}" height="${H}" font-family="system-ui,sans-serif">${svg}</svg>`,
+  )
+  await page.screenshot({ path: file, type: 'png' })
+  await page.close()
 }
 
 /** One image with every preview frame and its time, for a single look. */
@@ -315,6 +470,29 @@ const CLOCK = `(() => {
       if (window.videoReady && typeof window.videoReady.then === 'function') await window.videoReady
       await frame()
     },
+    /** The sound: every <audio> in the page, read from its data- attributes. */
+    audioTracks() {
+      return [...document.querySelectorAll('audio')].map((a) => {
+        const kind = String(a.dataset.track || 'sfx').toLowerCase()
+        const n = (k, d) => {
+          const v = a.dataset[k]
+          return v === undefined || v === '' || !Number.isFinite(Number(v)) ? d : Number(v)
+        }
+        const music = kind === 'music'
+        return {
+          src: a.getAttribute('src') ? a.src : (a.querySelector('source') ? a.querySelector('source').src : ''),
+          kind,
+          start: Math.max(0, n('start', 0)),
+          volume: Math.max(0, n('volume', 1)),
+          trim: Math.max(0, n('trim', 0)),
+          length: n('length', null),
+          fadeIn: Math.max(0, n('fadeIn', music ? 1 : 0)),
+          fadeOut: Math.max(0, n('fadeOut', music ? 2 : 0)),
+          loop: a.loop || 'loop' in a.dataset,
+          duck: Math.max(0, Math.min(1, n('duck', music ? 0.3 : 1))),
+        }
+      })
+    },
     autoDuration() {
       let end = 0
       for (const a of document.getAnimations()) {
@@ -358,16 +536,52 @@ const CLOCK = `(() => {
 
 const ENCODER = `(() => {
   let encoder, muxer, fps, failure = null
+  let audioCodec = null
+  const SR = 48000
+  const decoded = []
+  const b64bytes = (b64) => {
+    const bin = atob(b64)
+    const bytes = new Uint8Array(bin.length)
+    for (let k = 0; k < bin.length; k++) bytes[k] = bin.charCodeAt(k)
+    return bytes
+  }
   function avcLevel(w, h, f) {
     const mbs = Math.ceil(w / 16) * Math.ceil(h / 16)
     const levels = [[3600, 108000, '1f'], [8192, 245760, '28'], [8704, 522240, '2a'], [22080, 589824, '32'], [36864, 983040, '33'], [36864, 2073600, '34'], [139264, 4177920, '3c'], [139264, 8355840, '3d'], [139264, 16711680, '3e']]
     const hit = levels.find(([max, rate]) => mbs <= max && mbs * f <= rate)
     return (hit || levels[levels.length - 1])[2]
   }
+  /** AAC plays everywhere; Opus (in MP4) is the fallback where the browser has no AAC encoder. */
+  async function pickAudio() {
+    if (typeof AudioEncoder === 'undefined') return null
+    for (const [codec, mux] of [['mp4a.40.2', 'aac'], ['opus', 'opus']]) {
+      const config = { codec, sampleRate: SR, numberOfChannels: 2, bitrate: 192000 }
+      try { if ((await AudioEncoder.isConfigSupported(config)).supported) return { codec, mux, config } } catch {}
+    }
+    return null
+  }
   window.__enc = {
-    async init(w, h, f, bitrate) {
+    /** Decode the sound files (base64); returns each one's length in seconds, or an error. */
+    async decode(files) {
+      const ctx = new OfflineAudioContext(2, SR, SR)
+      const out = []
+      for (const b64 of files) {
+        try {
+          const buf = await ctx.decodeAudioData(b64bytes(b64).buffer)
+          decoded.push(buf)
+          out.push({ seconds: buf.duration })
+        } catch (e) {
+          decoded.push(null)
+          out.push({ error: String((e && e.message) || e || 'cannot decode') })
+        }
+      }
+      return out
+    },
+    async init(w, h, f, bitrate, withAudio) {
       if (typeof VideoEncoder === 'undefined') return null
       fps = f
+      const audio = withAudio ? await pickAudio() : null
+      audioCodec = audio
       const lv = avcLevel(w, h, f)
       const options = [
         ['avc1.6400' + lv, 'avc'], ['avc1.4d00' + lv, 'avc'], ['avc1.42e0' + lv, 'avc'],
@@ -379,19 +593,115 @@ const ENCODER = `(() => {
         let ok = false
         try { ok = (await VideoEncoder.isConfigSupported(config)).supported } catch {}
         if (!ok) continue
-        muxer = new Mp4Muxer.Muxer({ target: new Mp4Muxer.ArrayBufferTarget(), video: { codec: mux, width: w, height: h, frameRate: f }, fastStart: 'in-memory' })
+        muxer = new Mp4Muxer.Muxer({
+          target: new Mp4Muxer.ArrayBufferTarget(),
+          video: { codec: mux, width: w, height: h, frameRate: f },
+          ...(audio ? { audio: { codec: audio.mux, numberOfChannels: 2, sampleRate: SR } } : {}),
+          fastStart: 'in-memory',
+          firstTimestampBehavior: 'offset',
+        })
         encoder = new VideoEncoder({ output: (chunk, meta) => muxer.addVideoChunk(chunk, meta), error: (e) => { failure = e } })
         encoder.configure(config)
-        return codec
+        return { video: codec, audio: audio ? audio.codec : null, audioWanted: !!withAudio }
       }
       return null
     },
+    /**
+     * Mix the tracks into one stereo track of the video's length and encode it:
+     * volume, trim, length, loop, fades, music ducked under the voice, and a
+     * limiter on the master so nothing clips. Returns levels and a waveform.
+     */
+    async mix(tracks, duration) {
+      const len = Math.max(1, Math.ceil(duration * SR))
+      const ctx = new OfflineAudioContext(2, len, SR)
+      const limiter = ctx.createDynamicsCompressor()
+      limiter.threshold.value = -3
+      limiter.knee.value = 3
+      limiter.ratio.value = 20
+      limiter.attack.value = 0.002
+      limiter.release.value = 0.15
+      limiter.connect(ctx.destination)
+
+      // When the voice speaks (merged, with a little room around it).
+      const voice = tracks.filter((t) => t.kind === 'voice' && decoded[t.index]).map((t) => [t.start, t.end]).sort((a, b) => a[0] - b[0])
+      const spans = []
+      for (const [a, b] of voice) {
+        const last = spans[spans.length - 1]
+        if (last && a - last[1] < 0.8) last[1] = Math.max(last[1], b)
+        else spans.push([a, b])
+      }
+
+      for (const t of tracks) {
+        const buf = decoded[t.index]
+        if (!buf || t.end <= t.start) continue
+        const src = ctx.createBufferSource()
+        src.buffer = buf
+        if (t.loop) { src.loop = true; src.loopStart = 0; src.loopEnd = buf.duration }
+        const vol = ctx.createGain()
+        vol.gain.value = t.volume
+        const fade = ctx.createGain()
+        const playLen = t.end - t.start
+        const fi = Math.min(t.fadeIn, playLen / 2)
+        const fo = Math.min(t.fadeOut, playLen / 2)
+        fade.gain.setValueAtTime(fi > 0 ? 0 : 1, t.start)
+        if (fi > 0) fade.gain.linearRampToValueAtTime(1, t.start + fi)
+        if (fo > 0) {
+          fade.gain.setValueAtTime(1, t.end - fo)
+          fade.gain.linearRampToValueAtTime(0, t.end)
+        }
+        const duck = ctx.createGain()
+        duck.gain.setValueAtTime(1, 0)
+        if (t.kind !== 'voice' && t.duck < 1) {
+          for (const [a, b] of spans) {
+            const down = Math.max(0, a - 0.25)
+            duck.gain.setValueAtTime(1, down)
+            duck.gain.linearRampToValueAtTime(t.duck, a)
+            duck.gain.setValueAtTime(t.duck, b)
+            duck.gain.linearRampToValueAtTime(1, b + 0.4)
+          }
+        }
+        src.connect(vol).connect(fade).connect(duck).connect(limiter)
+        src.start(t.start, Math.min(t.trim, Math.max(0, buf.duration - 0.01)), t.loop ? playLen : Math.min(playLen, buf.duration - t.trim))
+      }
+      const mixed = await ctx.startRendering()
+
+      // Levels and a waveform for the timeline picture.
+      const L = mixed.getChannelData(0)
+      const R = mixed.getChannelData(1)
+      let peak = 0
+      let sum = 0
+      const bins = 1200
+      const wave = new Array(bins).fill(0)
+      for (let i = 0; i < len; i++) {
+        const v = Math.max(Math.abs(L[i]), Math.abs(R[i]))
+        if (v > peak) peak = v
+        sum += L[i] * L[i] + R[i] * R[i]
+        const b = Math.floor((i / len) * bins)
+        if (v > wave[b]) wave[b] = v
+      }
+
+      if (audioCodec) {
+        const aenc = new AudioEncoder({ output: (chunk, meta) => muxer.addAudioChunk(chunk, meta), error: (e) => { failure = e } })
+        aenc.configure(audioCodec.config)
+        const step = 4800
+        for (let i = 0; i < len; i += step) {
+          const n = Math.min(step, len - i)
+          const planes = new Float32Array(n * 2)
+          planes.set(L.subarray(i, i + n), 0)
+          planes.set(R.subarray(i, i + n), n)
+          const data = new AudioData({ format: 'f32-planar', sampleRate: SR, numberOfFrames: n, numberOfChannels: 2, timestamp: Math.round((i / SR) * 1e6), data: planes })
+          aenc.encode(data)
+          data.close()
+          while (aenc.encodeQueueSize > 20) await new Promise((r) => setTimeout(r, 2))
+        }
+        await aenc.flush()
+        aenc.close()
+      }
+      return { peak, rms: Math.sqrt(sum / (len * 2)), wave }
+    },
     async add(b64, i) {
       if (failure) throw failure
-      const bin = atob(b64)
-      const bytes = new Uint8Array(bin.length)
-      for (let k = 0; k < bin.length; k++) bytes[k] = bin.charCodeAt(k)
-      const bmp = await createImageBitmap(new Blob([bytes], { type: 'image/jpeg' }))
+      const bmp = await createImageBitmap(new Blob([b64bytes(b64)], { type: 'image/jpeg' }))
       const frame = new VideoFrame(bmp, { timestamp: Math.round((i * 1e6) / fps), duration: Math.round(1e6 / fps) })
       encoder.encode(frame, { keyFrame: i % (fps * 2) === 0 })
       frame.close()

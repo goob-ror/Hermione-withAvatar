@@ -14,6 +14,8 @@ export interface VideoInfo {
   fps: number | null
   duration: number | null
   bytes: number | null
+  /** Has a sound track (missing on cards from before sound existed). */
+  sound?: boolean
 }
 
 const pretty = (title: string) => title.replace(/[-_]+/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase())
@@ -35,7 +37,7 @@ export function VideoCard({ video, sessionId }: { video: VideoInfo; sessionId: s
     video.duration ? seconds(video.duration) : null,
     video.width && video.height ? `${video.width}×${video.height}` : null,
     video.fps ? `${video.fps} fps` : null,
-    'MP4',
+    video.sound ? 'MP4 with sound' : 'MP4 (silent)',
     video.bytes ? megabytes(video.bytes) : null,
   ].filter(Boolean)
   return (

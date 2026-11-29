@@ -53,6 +53,12 @@ export function describeTool(tool: string, args: Record<string, any> = {}, done 
       const where = { youtube: 'YouTube', tiktok: 'TikTok', instagram: 'Instagram' }[String(args.platform)] ?? 'the platform'
       return `${t('Preparing', 'Prepared')} the ${where} upload`
     }
+    case 'voice_record':
+      return `${t('Recording', 'Recorded')} the voiceover ${quoted(args.text)}`
+    case 'sound_effect':
+      return `${t('Making', 'Made')} a sound effect: ${quoted(args.prompt)}`
+    case 'music_make':
+      return `${t('Composing', 'Composed')} music: ${quoted(args.prompt)}`
     case 'web_fetch':
       return `${t('Reading', 'Read')} ${host(args.url)}`
     case 'site_inspect':

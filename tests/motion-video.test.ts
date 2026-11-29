@@ -80,6 +80,86 @@ describe('motion-video skill', () => {
   }, 150_000)
 })
 
+describe('motion-video sound', () => {
+  const sounds = path.join('capabilities', 'skills', 'motion-video', 'sounds.mjs')
+  const wavInfo = (file: string) => {
+    const b = readFileSync(file)
+    return {
+      riff: b.toString('latin1', 0, 4),
+      rate: b.readUInt32LE(24),
+      channels: b.readUInt16LE(22),
+      seconds: b.readUInt32LE(40) / (b.readUInt32LE(24) * 4),
+    }
+  }
+
+  it('the offline kit writes every effect as a stereo 48 kHz WAV', () => {
+    const r = JSON.parse(execFileSync(process.execPath, [sounds, 'kit', path.join(dir, 'sfx')], { encoding: 'utf8' }))
+    expect(r.files.map((f: { name: string }) => f.name)).toEqual(
+      expect.arrayContaining(['whoosh', 'pop', 'riser', 'impact', 'tick', 'ding']),
+    )
+    for (const f of r.files) expect(wavInfo(f.file)).toMatchObject({ riff: 'RIFF', rate: 48000, channels: 2 })
+  })
+
+  it('music beds come out in whole bars, close to the asked length', () => {
+    for (const style of ['ambient', 'pulse', 'uplift']) {
+      const file = path.join(dir, `bed-${style}.wav`)
+      const r = JSON.parse(
+        execFileSync(process.execPath, [sounds, 'bed', file, '--style', style, '--seconds', '8', '--bpm', '120'], {
+          encoding: 'utf8',
+        }),
+      )
+      expect(r.style).toBe(style)
+      expect(wavInfo(file).seconds).toBe(8) // 4 bars at 120 bpm
+    }
+  })
+
+  it('mixes <audio> tracks into the MP4 and draws the sound timeline (needs a browser)', (ctx) => {
+    execFileSync(process.execPath, [sounds, 'kit', path.join(dir, 'snd', 'sfx')])
+    execFileSync(process.execPath, [
+      sounds,
+      'bed',
+      path.join(dir, 'snd', 'music.wav'),
+      '--seconds',
+      '4',
+      '--bpm',
+      '120',
+    ])
+    const scene = path.join(dir, 'snd', 'with-sound.html')
+    writeFileSync(
+      scene,
+      `<!doctype html><meta name="video" content="width=320, height=180, fps=10">
+<style>body{margin:0;background:#111}h1{color:#fff;animation:f .5s .3s both}@keyframes f{from{opacity:0}}</style><h1>Hi</h1>
+<audio data-track="music" src="music.wav" data-volume="0.5" data-loop></audio>
+<audio data-track="voice" src="sfx/riser.wav" data-start="0.5"></audio>
+<audio data-track="sfx" src="sfx/pop.wav" data-start="0.3"></audio>`,
+    )
+    let out: string
+    try {
+      out = execFileSync(
+        process.execPath,
+        [path.join('capabilities', 'skills', 'motion-video', 'make-video.mjs'), scene],
+        { encoding: 'utf8', timeout: 120_000 },
+      )
+    } catch (err: any) {
+      const text = String(err?.stdout ?? '')
+      if (text.includes('No Chrome or Edge found') || text.includes('no video encoder')) return ctx.skip()
+      throw err
+    }
+    const r = JSON.parse(out)
+    // No duration set: the video is as long as the voice (riser, 2 s from 0.5 s) + 0.5 s.
+    expect(r.duration).toBe(3)
+    expect(r.audio.codec).toMatch(/mp4a|opus/)
+    expect(r.audio.tracks.map((t: { kind: string }) => t.kind)).toEqual(['music', 'voice', 'sfx'])
+    expect(r.audio.tracks[0]).toMatchObject({ start: 0, end: 3, loop: true })
+    expect(r.audio.peak).toBeLessThanOrEqual(1)
+    expect(existsSync(r.soundTimeline)).toBe(true)
+    expect(r.warnings.filter((w: string) => !w.startsWith('no duration set'))).toEqual([])
+    const mp4 = readFileSync(r.video).toString('latin1')
+    expect(mp4).toContain('soun') // an audio track
+    expect(detectVideo(out)?.sound).toBe(true)
+  }, 150_000)
+})
+
 describe('finished videos are announced to the chat', () => {
   it('reads the make-video report out of a tool result', () => {
     const v = detectVideo(`exit 0\n${JSON.stringify(report, null, 2)}\n`)

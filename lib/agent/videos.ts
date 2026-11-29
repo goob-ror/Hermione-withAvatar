@@ -15,6 +15,8 @@ export interface MadeVideo {
   fps: number | null
   duration: number | null
   bytes: number | null
+  /** The video has a sound track (voice, music or effects). */
+  sound: boolean
 }
 
 const finite = (v: unknown): number | null => (typeof v === 'number' && Number.isFinite(v) ? v : null)
@@ -43,5 +45,6 @@ export function detectVideo(output: string): MadeVideo | null {
     fps: finite(report.fps),
     duration: finite(report.duration),
     bytes: finite(report.bytes),
+    sound: !!report.audio?.codec,
   }
 }

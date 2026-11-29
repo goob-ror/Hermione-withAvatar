@@ -1,6 +1,6 @@
 ---
 name: motion-video
-description: Make animated videos (.mp4) — explainers, product promos, title sequences, kinetic typography, animated charts and diagrams, logo reveals, social clips — by designing an HTML/CSS/JS animation and rendering it frame by frame. Use whenever the operator asks for a video, animation, motion graphic, intro/outro or "make it move".
+description: Make animated videos (.mp4) with sound — explainers, product promos, title sequences, kinetic typography, animated charts and diagrams, logo reveals, social clips — by designing an HTML/CSS/JS animation, adding your own voiceover, sound effects and music, and rendering it frame by frame. Use whenever the operator asks for a video, animation, motion graphic, intro/outro or "make it move".
 ---
 
 # Motion video (HTML animation → .mp4)
@@ -29,26 +29,58 @@ the clock (CSS animations, timers, `requestAnimationFrame`, `performance.now`,
    transition out. Rules of thumb in `GUIDE.md` (`skill_read motion-video GUIDE.md`):
    reading time, one idea per scene, hold the final frame.
    If the operator wants a script/voiceover first, use the `short-video-script` skill.
-3. **Design the look**: a palette (background, ink, one accent), one or two fonts,
+   Plan the **sound** in the storyboard too (next step).
+3. **Plan and make the sound** — it depends on the video; pick what serves it
+   (details and levels in `GUIDE.md` → Sound):
+   - **Your voice** when the video explains, tells or sells something and the operator
+     wants narration (explainers, tutorials, announcements, "talk over it"):
+     `voice_record` one line per scene → `vo-01.wav`, `vo-02.wav` … It returns each
+     line's exact length — **record first, then time the scenes to the voice**.
+   - **Music** for mood and pace (promos, intros, social clips, anything without
+     narration feels empty without it). In order: the operator's own music file;
+     `music_make` (ElevenLabs, they approve the cost); or a free offline bed:
+     `node {{SKILL_DIR}}/sounds.mjs bed <folder>/music.wav --style ambient|pulse|uplift --seconds <video length> [--bpm 100] [--key C] [--minor]`.
+   - **Sound effects** on the motion (whooshes on transitions, pops on elements
+     appearing, an impact when the title lands, ticks on a counter). Free offline kit:
+     `node {{SKILL_DIR}}/sounds.mjs kit <folder>/sfx` (whoosh, swipe, riser, pop,
+     click, tick, ding, chime, success, impact, boom, typing, notify, glitch).
+     Something specific (a door, rain, a crowd) → `sound_effect` (ElevenLabs).
+   - **Silent** only when the operator asks, or it's a loop for a website/slide.
+   If the operator said what they want (e.g. "just music", "no voice"), do exactly that.
+4. **Design the look**: a palette (background, ink, one accent), one or two fonts,
    a grid with safe margins, the easing curves you'll use. Consistency is what makes
    it look professional.
-4. **Build the scene** with `fs_write`: copy the structure of
+5. **Build the scene** with `fs_write`: copy the structure of
    `{{SKILL_DIR}}/template.html` (read it with `skill_read motion-video template.html`)
    into the operator's folder, e.g. `videos/launch-teaser/launch-teaser.html`.
    Put images, logos and fonts next to it and reference them with relative paths.
    Set `<meta name="video" content="width=…, height=…, fps=30, duration=…">`.
+   Place the sound with `<audio>` tags (they don't play in the page; the renderer
+   mixes them into the video):
+   ```html
+   <audio data-track="music" src="music.mp3" data-volume="0.5" data-loop></audio>
+   <audio data-track="voice" src="vo-01.wav" data-start="0.8"></audio>
+   <audio data-track="sfx"   src="sfx/whoosh.wav" data-start="3.4" data-volume="0.7"></audio>
+   ```
+   `data-start` (s on the video timeline), `data-volume` (0–1+), `data-trim` (skip
+   the first s of the file), `data-length`, `data-fade-in` / `data-fade-out` (music
+   defaults 1 s / 2 s), `data-loop` (repeat to the end), `data-duck` (music level
+   while the voice speaks, default 0.3 — the renderer lowers it automatically).
+   WAV, MP3 and OGG all work.
    **Facts only**: every name, number, claim, logo and quote comes from the operator
    or the sources you read — never invent stats or testimonials to fill a scene.
-5. **Render** with `shell_run`:
+6. **Render** with `shell_run`:
    `node {{SKILL_DIR}}/make-video.mjs <path to scene.html>`
    (flags: `--size 1080x1920`, `--fps 60`, `--duration 12`, `--out other.mp4`,
    `--bitrate 12` in Mbit/s). It writes `<name>.mp4` and `<name>-preview/`
    (`sheet.jpg` with 8 evenly spaced frames and their times, `frame-01.jpg` …,
-   `poster.jpg`) and prints a JSON report with the size, length, codec and
-   **warnings** (page errors, missing files, "nothing moves").
+   `poster.jpg`, and `sound.png` when it has sound) and prints a JSON report with
+   the size, length, codecs, the sound tracks and **warnings** (page errors, missing
+   files, "nothing moves", a voice line cut off by the end, overlapping voice lines,
+   sound too quiet).
    Rendering takes about 1–3× the video's length; give `shell_run` a long enough
    timeout for long videos.
-6. **Watch it** — always, before you say it's done: `image_view` on
+7. **Watch it** — always, before you say it's done: `image_view` on
    `<name>-preview/sheet.jpg`, then the frames that matter. To see an exact moment
    (mid-transition, the end card) without rendering the video again:
    `node {{SKILL_DIR}}/make-video.mjs <scene.html> --still 3.5` writes
@@ -58,16 +90,25 @@ the clock (CSS animations, timers, `requestAnimationFrame`, `performance.now`,
      inside the outer 5% safe margin); nothing looks broken mid-animation;
    - the timing matches the storyboard; nothing appears before it's set up;
    - fonts loaded (no fallback Times/Arial unless intended) and images showed;
+   - **the sound lines up**: `image_view` on `<name>-preview/sound.png` — one lane per
+     track with its start–end, the mixed waveform below and the preview frames' times
+     as dashed lines. Each effect sits on its motion, each voice line inside its scene
+     with ~0.3 s of air around it, nothing cut off at the end;
    - the `warnings` list is empty.
-7. **Fix and re-render** (`fs_edit` the HTML, run step 5 again). Two or three rounds
+8. **Fix and re-render** (`fs_edit` the HTML, run step 6 again). Two or three rounds
    of polish at most.
-8. **Hand it over:** the .mp4 path, length, size, and one line on what's in it. The
-   chat shows it as a player with a Download button automatically. Mention anything
-   you couldn't do (e.g. no sound — see below).
+9. **Hand it over:** the .mp4 path, length, size, what's in it (and what the sound
+   is: your voice, music, effects). The chat shows it as a player with a Download
+   button automatically. Mention anything you couldn't do.
 
 ## Hard limits (say so instead of faking it)
-- **No audio track.** Videos are silent. If the operator wants music or a voiceover,
-  say they can add it in an editor (or with AutoClip/Content Forge if available).
+- You can't hear the result: judge the sound by the report and `sound.png`, and keep
+  levels to the defaults in `GUIDE.md`.
+- Sound effects and music from ElevenLabs need it set up (Voice settings) and cost
+  the operator's credits; the offline kit and beds are free. Never download music
+  from the web — copyrighted tracks get videos taken down.
+- No voice available (`voice_record` says so): tell the operator, then make it with
+  music + on-screen text instead of skipping the video.
 - Up to 180 s, 60 fps, 3840 px on a side. Keep it short: most motion pieces are 5–30 s.
 - No live data at render time unless it's in the page: fetch first, then write the
   numbers into the HTML.
@@ -82,5 +123,9 @@ the clock (CSS animations, timers, `requestAnimationFrame`, `performance.now`,
 - `"error": … no video encoder`: the browser found has no WebCodecs encoder — same fix.
 - A page error in `warnings`: read it, fix the HTML, render again. Don't switch to
   another tool.
+- `sound …: could not read it` / `cannot decode`: wrong path (paths are relative to
+  the HTML file) or an unusual format — use WAV, MP3 or OGG.
+- "this browser has no audio encoder": the video is made silent; tell the operator
+  Chrome or Edge fixes it.
 - "every frame is identical": animations never started — usually a missing
   `animation-fill-mode`, a class that is never added, or JS waiting on a real event.

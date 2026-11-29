@@ -77,7 +77,54 @@ story, consistent timing, good easing, readable type, and restraint.
 - **Waiting for assets:** if the page must load something async before frame 0,
   set `window.videoReady = promise` — the renderer waits for it.
 
-## 5. Common mistakes
+## 5. Sound
+
+Sound is half the video. Choose by what the video is for:
+
+| Video | Voice | Music | Effects |
+|---|---|---|---|
+| Explainer / tutorial / announcement | yes, carries the story | soft bed, low | few, subtle |
+| Promo / product teaser / intro | optional, a line or two | yes, drives the pace | yes, on every big move |
+| Social clip (Reels/Shorts/TikTok) | often (hook spoken in the first 2 s) | yes, upbeat | yes |
+| Data story / animated chart | optional | calm bed | ticks on counters, pops on bars |
+| Logo reveal / title sequence | no | short, builds to the hit | riser → impact/boom on the reveal |
+| Website/slide loop, or "silent" asked | no | no | no |
+
+**Voiceover (your voice)**
+- Write for the ear: short sentences, ≈ 2.5 words per second (150 wpm). A 30 s video
+  holds ~70 words. One line per scene; record each with `voice_record`.
+- Spell out what must be spoken: "twenty twenty-six", "forty percent", "A-P-I" if
+  needed. No Markdown, no emoji.
+- **Record first, then time the visuals to it.** A scene lasts its line + ~0.6 s.
+  Start the first line 0.3–0.8 s in; keep 0.2–0.4 s between lines; the key word on
+  screen appears with (or just before) the spoken word.
+- On-screen text supports the voice (key words), it doesn't repeat every word.
+- Voice volume 1; everything else sits under it.
+
+**Music**
+- Match the energy and the tempo to the edit: ambient 60–80 bpm for calm explainers,
+  pulse 90–110 for product videos, uplift 115–128 for hype and promos.
+- Cuts feel right on the beat: at 120 bpm a beat is 0.5 s, a bar 2 s — put scene
+  changes on bar lines (multiples of the bar length).
+- Levels: without voice `data-volume` 0.7–0.9; with voice 0.4–0.6 and the automatic
+  duck (`data-duck` 0.3) handles the rest. Fade in 0.5–1 s, fade out 1.5–3 s at the end.
+- `data-loop` a bed that is shorter than the video; prefer one that's long enough.
+- For `music_make`, describe genre, mood, instruments, tempo, "instrumental, no
+  vocals", and the shape ("starts minimal, builds, big ending at 0:25").
+
+**Sound effects**
+- Put them **on the motion**: a whoosh starts ~0.1 s before a fast move and peaks on it;
+  a pop lands on the frame an element appears; an impact on the frame a title lands.
+- Less is more: effects on the important moves, not on every element. Vary them.
+- Levels 0.4–0.8; ticks/clicks 0.3–0.5; impacts and booms can go to 1.
+- A riser (2 s) ending exactly at a reveal + an impact on the reveal is the classic
+  promo moment.
+
+**Check without hearing it:** the report lists every track's start–end;
+`sound.png` shows them against the frame times; warnings flag cut-off voice,
+overlapping voice lines and a mix that is too quiet.
+
+## 6. Common mistakes
 
 - Everything moves at once, or everything uses the same move — vary and stagger.
 - Text gone before it can be read; or tiny text (<28 px).
@@ -86,9 +133,10 @@ story, consistent timing, good easing, readable type, and restraint.
 - Content past the safe area or cut off on 9:16.
 - A wall of text — video is not slides; one short line at a time.
 - Invented facts, numbers, logos or quotes. Use the operator's material only.
-- Ending abruptly: always finish on a held end frame.
+- Ending abruptly: always finish on a held end frame (and let the music fade out).
+- Narration rushed into scenes that are too short — time the scenes to the recorded voice.
 
-## 6. Formats
+## 7. Formats
 
 | Use | Size | fps |
 |---|---|---|

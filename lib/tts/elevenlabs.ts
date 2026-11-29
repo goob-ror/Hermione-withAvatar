@@ -242,3 +242,62 @@ export async function elevenVoices(cfg = loadElevenConfig()): Promise<{ id: stri
     preview: typeof v.preview_url === 'string' ? v.preview_url : undefined,
   }))
 }
+
+/* ------------------------------------------------------------------ */
+/* Sound effects and music (for her videos)                            */
+/* ------------------------------------------------------------------ */
+
+/** Why an ElevenLabs request failed, in words she can pass on. */
+async function failure(r: Response, what: string): Promise<Error> {
+  let detail = ''
+  try {
+    const d = await r.json()
+    detail = typeof d?.detail === 'string' ? d.detail : (d?.detail?.message ?? d?.detail?.status ?? '')
+  } catch {
+    /* no body */
+  }
+  if (r.status === 401) return new Error(`ElevenLabs rejected the API key${detail ? `: ${detail}` : ''}`)
+  if (r.status === 402 || r.status === 403)
+    return new Error(`ElevenLabs refused the ${what} (${r.status}${detail ? `: ${detail}` : ''}) — the plan may not include it, or the credits ran out`)
+  if (r.status === 429) return new Error(`ElevenLabs is rate-limiting or out of quota${detail ? `: ${detail}` : ''}`)
+  return new Error(`ElevenLabs ${what} failed (${r.status}${detail ? `: ${detail}` : ''})`)
+}
+
+/**
+ * A sound effect from a text prompt (ElevenLabs text-to-sound) as MP3 bytes.
+ * `seconds` 0.5–30, or let ElevenLabs pick the length.
+ */
+export async function elevenSoundEffect(
+  prompt: string,
+  opts: { seconds?: number; loop?: boolean; influence?: number; cfg?: ElevenConfig; signal?: AbortSignal } = {},
+): Promise<Buffer> {
+  const cfg = opts.cfg ?? loadElevenConfig()
+  if (!cfg.apiKey) throw new Error('ElevenLabs is not set up (no API key)')
+  const body: Record<string, unknown> = { text: prompt, prompt_influence: opts.influence ?? 0.4 }
+  if (opts.seconds) body.duration_seconds = Math.min(30, Math.max(0.5, opts.seconds))
+  if (opts.loop) body.loop = true
+  const r = await fetch(`${API}/v1/sound-generation?output_format=mp3_44100_128`, {
+    method: 'POST',
+    headers: await headers(cfg.apiKey),
+    body: JSON.stringify(body),
+    signal: opts.signal ? AbortSignal.any([opts.signal, AbortSignal.timeout(90_000)]) : AbortSignal.timeout(90_000),
+  })
+  if (!r.ok) throw await failure(r, 'sound effect')
+  usageCache = null // credits changed
+  return Buffer.from(await r.arrayBuffer())
+}
+
+/** A piece of music from a text prompt (ElevenLabs Music) as MP3 bytes. `seconds` 10–300. */
+export async function elevenMusic(prompt: string, opts: { seconds: number; cfg?: ElevenConfig; signal?: AbortSignal }): Promise<Buffer> {
+  const cfg = opts.cfg ?? loadElevenConfig()
+  if (!cfg.apiKey) throw new Error('ElevenLabs is not set up (no API key)')
+  const r = await fetch(`${API}/v1/music?output_format=mp3_44100_128`, {
+    method: 'POST',
+    headers: await headers(cfg.apiKey),
+    body: JSON.stringify({ prompt, music_length_ms: Math.round(Math.min(300, Math.max(10, opts.seconds)) * 1000) }),
+    signal: opts.signal ? AbortSignal.any([opts.signal, AbortSignal.timeout(300_000)]) : AbortSignal.timeout(300_000),
+  })
+  if (!r.ok) throw await failure(r, 'music')
+  usageCache = null
+  return Buffer.from(await r.arrayBuffer())
+}

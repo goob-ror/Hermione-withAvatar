@@ -1238,6 +1238,7 @@ export default function Page() {
               fps: event.fps,
               duration: event.duration,
               bytes: event.bytes,
+              sound: event.sound,
             },
           ]
           break
