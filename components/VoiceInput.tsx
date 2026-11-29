@@ -27,6 +27,17 @@ export function MicButton({ onText, onError, disabled }: { onText: (text: string
 
   const start = useCallback(async () => {
     if (rec.current || disabled) return
+    // Push-to-talk lives in her local voice service (Setup A). Say so before
+    // recording, instead of failing after you've talked.
+    try {
+      const probe = await fetch('/api/voice/transcribe').then((r) => r.json())
+      if (/not installed/i.test(String(probe?.error ?? ''))) {
+        onError('Push-to-talk needs her local voice: run "pnpm setup:voice" once (README → Setup A).')
+        return
+      }
+    } catch {
+      /* the recording path reports any other problem */
+    }
     try {
       const r = await recordUtterance({
         onState: setState,

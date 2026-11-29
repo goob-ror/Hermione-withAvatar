@@ -262,7 +262,7 @@ export interface StartupConfigCache {
     model?: string
   }
   ttsProvider: {
-    kind: 'local' | 'cloudflare' | 'skip'
+    kind: 'local' | 'elevenlabs' | 'skip' | 'cloudflare'
     label: string
   }
   agentName: string

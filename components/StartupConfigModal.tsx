@@ -12,9 +12,9 @@ export interface StartupConfig {
     model?: string
   }
   ttsProvider: {
-    kind: 'local' | 'cloudflare' | 'skip'
+    /** 'cloudflare' only in configs saved by older versions (it was never wired to speech). */
+    kind: 'local' | 'elevenlabs' | 'skip' | 'cloudflare'
     label: string
-    apiKey?: string
   }
   agentName: string
 }
@@ -32,14 +32,63 @@ export function StartupConfigModal({ open, onComplete }: Props) {
   const [aiUrl, setAiUrl] = useState('http://127.0.0.1:11434')
   const [aiKey, setAiKey] = useState('')
   const [aiModel, setAiModel] = useState('hermes')
-  const [ttsKind, setTtsKind] = useState<'local' | 'cloudflare' | 'skip'>('cloudflare')
+  const [ttsKind, setTtsKind] = useState<'local' | 'elevenlabs' | 'skip'>('elevenlabs')
   const [ttsKey, setTtsKey] = useState('')
+  /** The local voice: 'off' = not installed; anything else = installed (loading or ready). */
+  const [localState, setLocalState] = useState<string | null>(null)
+  const [voices, setVoices] = useState<{ id: string; name: string; category?: string }[]>([])
+  const [voiceId, setVoiceId] = useState('')
+  const [busy, setBusy] = useState(false)
+
+  // Is her local voice installed? Pick it by default when it is.
+  useEffect(() => {
+    if (!open) return
+    fetch('/api/tts')
+      .then((r) => r.json())
+      .then((d) => {
+        const state = String(d?.state ?? 'off')
+        setLocalState(state)
+        if (state !== 'off') setTtsKind('local')
+      })
+      .catch(() => setLocalState('off'))
+  }, [open])
   const [agentName, setAgentName] = useState('Hermione')
   const [error, setError] = useState('')
 
   if (!open) return null
 
-  const handleNext = () => {
+  /** ElevenLabs: save the key, load the voices, then save the chosen voice. False = stay on this step. */
+  const setUpElevenLabs = async (): Promise<boolean> => {
+    if (!ttsKey.trim()) {
+      setError('Paste your ElevenLabs API key (elevenlabs.io → Profile → API keys), or pick another option.')
+      return false
+    }
+    setBusy(true)
+    try {
+      const put = (body: object) =>
+        fetch('/api/voice/elevenlabs', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+      if (!voices.length) {
+        await put({ apiKey: ttsKey.trim(), use: 'summaries' })
+        const r = await fetch('/api/voice/elevenlabs?voices=1')
+        const d = await r.json()
+        if (!r.ok || !d.voices?.length) throw new Error(d?.error || 'No voices on this account.')
+        setVoices(d.voices)
+        setVoiceId(d.voices[0].id)
+        return false // show the voice picker first
+      }
+      const v = voices.find((x) => x.id === voiceId) ?? voices[0]
+      await put({ voiceId: v.id, voiceName: v.name })
+      return true
+    } catch (err: any) {
+      setError(`ElevenLabs: ${err?.message ?? err}`)
+      return false
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const handleNext = async () => {
+    if (busy) return
     setError('')
     if (step === 'welcome') setStep('ai-model')
     else if (step === 'ai-model') {
@@ -53,10 +102,7 @@ export function StartupConfigModal({ open, onComplete }: Props) {
       }
       setStep('tts-model')
     } else if (step === 'tts-model') {
-      if (ttsKind === 'cloudflare' && !ttsKey) {
-        setError('Cloudflare API token required. Get it at https://dash.cloudflare.com/profile/api-tokens')
-        return
-      }
+      if (ttsKind === 'elevenlabs' && !(await setUpElevenLabs())) return
       setStep('agent-name')
     } else if (step === 'agent-name') {
       if (!agentName.trim()) {
@@ -73,10 +119,10 @@ export function StartupConfigModal({ open, onComplete }: Props) {
           apiKey: aiKind === 'openai' ? aiKey : undefined,
           model: aiModel,
         },
+        // The ElevenLabs key is saved by its own settings (/api/voice/elevenlabs), never here.
         ttsProvider: {
           kind: ttsKind,
-          label: ttsKind === 'local' ? 'VoxCPM2 (local)' : ttsKind === 'cloudflare' ? 'Cloudflare Workers AI' : 'None',
-          apiKey: ttsKind === 'cloudflare' ? ttsKey : undefined,
+          label: ttsKind === 'local' ? 'VoxCPM2 (local)' : ttsKind === 'elevenlabs' ? 'ElevenLabs' : 'None',
         },
         agentName,
       }
@@ -100,7 +146,7 @@ export function StartupConfigModal({ open, onComplete }: Props) {
           <p className="text-xs text-gray-500 mt-1">
             {step === 'welcome' && 'Welcome! Let\u0027s set up your AI assistant'}
             {step === 'ai-model' && 'Choose your AI model provider'}
-            {step === 'tts-model' && 'Choose text-to-speech (optional)'}
+            {step === 'tts-model' && 'Her voice (optional, change any time)'}
             {step === 'agent-name' && 'Name your AI assistant'}
             {step === 'review' && 'Review and confirm'}
           </p>
@@ -222,67 +268,94 @@ export function StartupConfigModal({ open, onComplete }: Props) {
           )}
 
           {step === 'tts-model' && (
-            <div className="space-y-4">
-              <label className="block text-xs font-semibold text-gray-300 mb-3">Text-to-Speech Provider</label>
-              <div className="space-y-2">
-                <button
-                  onClick={() => { setTtsKind('cloudflare'); setError('') }}
-                  className={`w-full text-left p-3 rounded border transition ${
-                    ttsKind === 'cloudflare'
-                      ? 'bg-[#1f1f21] border-[#80a9c1]'
-                      : 'bg-[#0a0a0b] border-[#2a2a2c] hover:border-[#3a3a3c]'
-                  }`}
-                >
-                  <div className="flex items-center gap-2">
-                    <Volume2 size={16} />
-                    <div>
-                      <div className="text-sm font-medium text-gray-200">Cloudflare Workers AI (Free)</div>
-                      <div className="text-xs text-gray-500">10k requests/day, no credit card</div>
+            <div className="space-y-3">
+              <label className="block text-xs font-semibold text-gray-300">How she speaks</label>
+              <button
+                onClick={() => { setTtsKind('local'); setError('') }}
+                className={`w-full text-left p-3 rounded border transition ${
+                  ttsKind === 'local' ? 'bg-[#1f1f21] border-[#80a9c1]' : 'bg-[#0a0a0b] border-[#2a2a2c] hover:border-[#3a3a3c]'
+                }`}
+              >
+                <div className="flex items-start gap-2">
+                  <Volume2 size={16} className="mt-0.5" />
+                  <div>
+                    <div className="text-sm font-medium text-gray-200">
+                      Her local voice (VoxCPM2){' '}
+                      <span className={`text-xs ${localState === 'off' ? 'text-amber-400' : 'text-emerald-400'}`}>
+                        {localState === null ? '' : localState === 'off' ? '· not installed' : '· installed'}
+                      </span>
+                    </div>
+                    <div className="text-xs text-gray-500">
+                      On your PC: private, free, unlimited, push-to-talk. Needs an NVIDIA GPU (8 GB+).
+                      {localState === 'off' && (
+                        <>
+                          {' '}Install once with <code className="text-gray-300">pnpm setup:voice</code> (≈10 GB, README → Setup A).
+                        </>
+                      )}
                     </div>
                   </div>
-                </button>
+                </div>
+              </button>
 
-                <button
-                  onClick={() => { setTtsKind('local'); setError('') }}
-                  className={`w-full text-left p-3 rounded border transition ${
-                    ttsKind === 'local'
-                      ? 'bg-[#1f1f21] border-[#80a9c1]'
-                      : 'bg-[#0a0a0b] border-[#2a2a2c] hover:border-[#3a3a3c]'
-                  }`}
-                >
-                  <div className="flex items-center gap-2">
-                    <Volume2 size={16} />
-                    <div>
-                      <div className="text-sm font-medium text-gray-200">VoxCPM2 (Local)</div>
-                      <div className="text-xs text-gray-500">Offline speech synthesis</div>
+              <button
+                onClick={() => { setTtsKind('elevenlabs'); setError('') }}
+                className={`w-full text-left p-3 rounded border transition ${
+                  ttsKind === 'elevenlabs' ? 'bg-[#1f1f21] border-[#80a9c1]' : 'bg-[#0a0a0b] border-[#2a2a2c] hover:border-[#3a3a3c]'
+                }`}
+              >
+                <div className="flex items-start gap-2">
+                  <Volume2 size={16} className="mt-0.5" />
+                  <div>
+                    <div className="text-sm font-medium text-gray-200">ElevenLabs (cloud)</div>
+                    <div className="text-xs text-gray-500">
+                      No GPU or download. Free plan ≈ 10,000 characters a month. With the local voice installed it speaks
+                      just her summaries; she falls back to the local voice when the month runs low.
                     </div>
                   </div>
-                </button>
+                </div>
+              </button>
 
-                <button
-                  onClick={() => { setTtsKind('skip'); setError('') }}
-                  className={`w-full text-left p-3 rounded border transition ${
-                    ttsKind === 'skip'
-                      ? 'bg-[#1f1f21] border-[#80a9c1]'
-                      : 'bg-[#0a0a0b] border-[#2a2a2c] hover:border-[#3a3a3c]'
-                  }`}
-                >
-                  <div className="text-sm font-medium text-gray-200">None (skip TTS)</div>
-                </button>
-              </div>
+              <button
+                onClick={() => { setTtsKind('skip'); setError('') }}
+                className={`w-full text-left p-3 rounded border transition ${
+                  ttsKind === 'skip' ? 'bg-[#1f1f21] border-[#80a9c1]' : 'bg-[#0a0a0b] border-[#2a2a2c] hover:border-[#3a3a3c]'
+                }`}
+              >
+                <div className="text-sm font-medium text-gray-200">None for now</div>
+                <div className="text-xs text-gray-500">Set it up later: ⚙ next to Voice in the bottom bar.</div>
+              </button>
 
-              {ttsKind === 'cloudflare' && (
-                <div>
-                  <label className="block text-xs font-semibold text-gray-300 mb-2">Cloudflare API Token</label>
+              {ttsKind === 'elevenlabs' && (
+                <div className="space-y-2">
+                  <label className="block text-xs font-semibold text-gray-300">ElevenLabs API key</label>
                   <input
                     type="password"
                     value={ttsKey}
-                    onChange={(e) => setTtsKey(e.target.value)}
-                    placeholder="Bearer token from Cloudflare dashboard"
+                    onChange={(e) => { setTtsKey(e.target.value); setVoices([]); setVoiceId('') }}
+                    placeholder="elevenlabs.io → Profile → API keys"
+                    autoComplete="off"
                     className="w-full px-3 py-2 bg-[#0a0a0b] border border-[#2a2a2c] rounded text-sm text-gray-100 placeholder-gray-600 focus:border-[#80a9c1] outline-none"
                   />
-                  <p className="text-xs text-gray-500 mt-2">
-                    Get from: <a href="https://dash.cloudflare.com/profile/api-tokens" target="_blank" rel="noopener noreferrer" className="text-[#80a9c1] hover:underline">Cloudflare Dashboard</a>
+                  {voices.length > 0 && (
+                    <>
+                      <label className="block text-xs font-semibold text-gray-300">Her voice</label>
+                      <select
+                        value={voiceId}
+                        onChange={(e) => setVoiceId(e.target.value)}
+                        className="w-full px-3 py-2 bg-[#0a0a0b] border border-[#2a2a2c] rounded text-sm text-gray-100 outline-none"
+                      >
+                        {voices.map((v) => (
+                          <option key={v.id} value={v.id}>
+                            {v.name}
+                            {v.category ? ` · ${v.category}` : ''}
+                          </option>
+                        ))}
+                      </select>
+                    </>
+                  )}
+                  <p className="text-xs text-gray-500">
+                    {voices.length ? 'Change it any time in ⚙ next to Voice.' : 'Next checks the key and loads your voices.'} What she
+                    says with ElevenLabs is sent to ElevenLabs.
                   </p>
                 </div>
               )}
@@ -315,7 +388,11 @@ export function StartupConfigModal({ open, onComplete }: Props) {
               <div className="bg-[#0a0a0b] border border-[#2a2a2c] rounded p-3">
                 <div className="text-xs font-semibold text-gray-400 mb-2">TTS Provider</div>
                 <div className="text-gray-200">
-                  {ttsKind === 'cloudflare' ? 'Cloudflare Workers AI' : ttsKind === 'local' ? 'VoxCPM2' : 'Disabled'}
+                  {ttsKind === 'elevenlabs'
+                    ? `ElevenLabs${voices.find((v) => v.id === voiceId) ? ` · ${voices.find((v) => v.id === voiceId)!.name}` : ''}`
+                    : ttsKind === 'local'
+                      ? `VoxCPM2 (local)${localState === 'off' ? ' · run pnpm setup:voice' : ''}`
+                      : 'None for now'}
                 </div>
               </div>
               <div className="bg-[#0a0a0b] border border-[#2a2a2c] rounded p-3">
@@ -344,11 +421,12 @@ export function StartupConfigModal({ open, onComplete }: Props) {
           )}
           <div className="flex-1" />
           <button
-            onClick={handleNext}
+            onClick={() => void handleNext()}
+            disabled={busy}
             className="px-4 py-2 bg-[#80a9c1] hover:bg-[#6d98ad] text-black text-sm font-medium rounded transition flex items-center gap-2"
           >
-            {step === 'review' ? 'Complete' : 'Next'}
-            {step !== 'review' && <ChevronRight size={16} />}
+            {busy ? 'Checking…' : step === 'review' ? 'Complete' : 'Next'}
+            {step !== 'review' && !busy && <ChevronRight size={16} />}
           </button>
         </div>
       </div>
