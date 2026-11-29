@@ -27,6 +27,7 @@ const PREFERRED_PORT = Number(process.env.HERMIONE_PORT) || 3210
 // slows down sharply once other apps fill it. HERMIONE_GPU=high reverses this.
 if (process.env.HERMIONE_GPU !== 'high') app.commandLine.appendSwitch('force_low_power_gpu')
 const HOTKEY = 'Control+Alt+H'
+const TALK_HOTKEY = 'Control+Alt+Space'
 
 /** Where Hermione lives: HERMIONE_HOME, else the folder recorded at packaging, else this repo. */
 function hermioneHome() {
@@ -336,6 +337,10 @@ function createWindow() {
       })
     }
   })
+  mainWindow.on('hide', onWindowHidden)
+  mainWindow.on('minimize', onWindowHidden)
+  mainWindow.on('show', onWindowShown)
+  mainWindow.on('restore', onWindowShown)
   mainWindow.on('closed', () => (mainWindow = null))
   loadApp().catch((err) => fail(err))
 }
@@ -350,6 +355,105 @@ async function loadApp() {
     sameSite: 'strict',
   })
   await mainWindow.loadURL(serverUrl)
+}
+
+/** Ctrl+Alt+Space from anywhere: bring her up and start (or stop) listening. */
+function pushToTalk() {
+  if (!mainWindow) return
+  showWindow()
+  mainWindow.webContents.executeJavaScript("window.dispatchEvent(new Event('hermione-push-to-talk'))").catch(() => {})
+}
+
+/* ------------------------------------------------------------------ */
+/* GPU: free the voice model when it isn't needed                      */
+/* ------------------------------------------------------------------ */
+
+/** Hidden in the tray this long → unload the voice (0 = never). */
+const HIDDEN_UNLOAD_MS = (Number(process.env.HERMIONE_UNLOAD_HIDDEN_MIN ?? 15) || 0) * 60_000
+/** A fullscreen app / game for this long → pause the voice. */
+const GAME_AFTER_MS = 20_000
+
+let hiddenTimer = null
+let fullscreenSince = 0
+let pausedForGame = false
+let stateWatcher = null
+
+async function voicePower(action, extra = {}) {
+  if (!serverUrl) return
+  try {
+    await fetch(`${serverUrl}/api/voice/power`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-hermione-token': ACCESS_TOKEN },
+      body: JSON.stringify({ action, ...extra }),
+      signal: AbortSignal.timeout(5000),
+    })
+    log(`voice ${action}${extra.reason ? ` (${extra.reason})` : ''}`)
+  } catch (err) {
+    log(`voice ${action} failed: ${err?.message || err}`)
+  }
+}
+
+function onWindowHidden() {
+  clearTimeout(hiddenTimer)
+  if (HIDDEN_UNLOAD_MS > 0) hiddenTimer = setTimeout(() => voicePower('unload'), HIDDEN_UNLOAD_MS)
+}
+
+function onWindowShown() {
+  clearTimeout(hiddenTimer)
+  hiddenTimer = null
+  // Start loading while you look at her, so she can speak by the time you've typed.
+  if (!pausedForGame) voicePower('wake')
+}
+
+/**
+ * Windows' own "is a fullscreen app running" signal (SHQueryUserNotificationState):
+ * 2 = busy / fullscreen, 3 = Direct3D fullscreen (games). One small PowerShell
+ * loop reports it every 10 s and exits by itself if the app is gone.
+ */
+function watchFullscreenApps() {
+  if (process.platform !== 'win32' || process.env.HERMIONE_GAME_PAUSE === 'off') return
+  const script = `
+$ErrorActionPreference = 'SilentlyContinue'
+Add-Type -Namespace HermioneWin -Name Shell -MemberDefinition '[DllImport("shell32.dll")] public static extern int SHQueryUserNotificationState(out int state);'
+while ($true) {
+  if (-not (Get-Process -Id ${process.pid} -ErrorAction SilentlyContinue)) { exit }
+  $s = 0; [void][HermioneWin.Shell]::SHQueryUserNotificationState([ref]$s)
+  [Console]::Out.WriteLine($s); [Console]::Out.Flush()
+  Start-Sleep -Seconds 10
+}`
+  stateWatcher = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', script], {
+    windowsHide: true,
+    stdio: ['ignore', 'pipe', 'ignore'],
+  })
+  let buf = ''
+  stateWatcher.stdout.on('data', (b) => {
+    buf += b.toString()
+    let i
+    while ((i = buf.indexOf('\n')) >= 0) {
+      const state = Number(buf.slice(0, i).trim())
+      buf = buf.slice(i + 1)
+      if (Number.isFinite(state)) onUserState(state)
+    }
+  })
+}
+
+function onUserState(state) {
+  // Her own window in fullscreen is not a game.
+  const ours = mainWindow && !mainWindow.isDestroyed() && mainWindow.isFocused()
+  const fullscreen = (state === 2 || state === 3) && !ours
+  if (fullscreen) {
+    fullscreenSince ||= Date.now()
+    if (!pausedForGame && Date.now() - fullscreenSince >= GAME_AFTER_MS) {
+      pausedForGame = true
+      voicePower('suspend', { reason: 'a game or fullscreen app is running' })
+    }
+  } else {
+    fullscreenSince = 0
+    if (pausedForGame) {
+      pausedForGame = false
+      voicePower('resume', { preload: !!mainWindow?.isVisible() })
+    }
+  }
 }
 
 function toggleWindow() {
@@ -373,6 +477,7 @@ function createTray() {
     Menu.buildFromTemplate([
       { label: 'Show Hermione', click: showWindow },
       { label: `Show / hide: ${HOTKEY.replace('Control', 'Ctrl')}`, enabled: false },
+      { label: `Talk: ${TALK_HOTKEY.replace('Control', 'Ctrl')}`, enabled: false },
       { type: 'separator' },
       // The token rides once in the URL; the server swaps it for a cookie and drops it from the address.
       { label: 'Open in browser', click: () => serverUrl && shell.openExternal(`${serverUrl}/?hermione_token=${ACCESS_TOKEN}`) },
@@ -418,6 +523,7 @@ if (!app.requestSingleInstanceLock()) {
   app.setAppUserModelId('local.hermione.app')
   app.on('second-instance', showWindow)
   app.on('before-quit', () => {
+    stateWatcher?.kill()
     quitting = true
     saveBounds()
     stopServer()
@@ -436,7 +542,9 @@ if (!app.requestSingleInstanceLock()) {
     }
     createTray()
     createWindow()
+    watchFullscreenApps()
     if (!globalShortcut.register(HOTKEY, toggleWindow)) log(`could not register ${HOTKEY} (taken by another app)`)
+    if (!globalShortcut.register(TALK_HOTKEY, pushToTalk)) log(`could not register ${TALK_HOTKEY} (taken by another app)`)
   })
 }
 

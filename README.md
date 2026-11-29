@@ -130,6 +130,21 @@ memories and the VoxCPM voice stay where they are (move the folder → rebuild t
 - **Ctrl+Alt+H** shows / hides her from anywhere.
 - The server and the voice service stop on their own if the app crashes — the GPU memory is always freed.
 - Logs: `%APPDATA%\Hermione\logs\server.log` (tray → Open logs folder). Port 3210 by default (`HERMIONE_PORT`).
+- Only the app's own window can use her server: a fresh access token every launch (tray → Open in browser passes it on).
+
+**Talking to her**
+- 🎤 in the input bar, or **Ctrl+Alt+Space** from anywhere: talk, and it stops when you go quiet. Speech is
+  written down locally by Whisper small (on the CPU, no VRAM); the text lands in the input box for you to check
+  and send. Needs `openai/whisper-small` in `tools/voxcpm/hf` (≈970 MB, one-time download).
+- **Interrupt** (next to Voice, off by default): while she speaks the microphone listens (echo-cancelled) and she
+  stops when you start talking.
+
+**GPU**
+- The app's window draws on the integrated GPU so the RTX stays free for her voice (`HERMIONE_GPU=high` to undo).
+- Hidden in the tray for 15 minutes → the voice model unloads, and starts reloading the moment you open her
+  (`HERMIONE_UNLOAD_HIDDEN_MIN`, 0 = never).
+- A game or other fullscreen app for 20 s → the voice pauses and stays unloaded until it closes
+  (`HERMIONE_GAME_PAUSE=off` to disable).
 
 ---
 

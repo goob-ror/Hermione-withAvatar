@@ -1067,3 +1067,10 @@
 .model-picker-foot { display: flex; gap: 4px; padding: 6px; border-top: 1px solid #232026; }
 .model-picker-foot button { flex: 1; display: inline-flex; align-items: center; justify-content: center; gap: 5px; padding: 6px 8px; border-radius: 6px; color: #b8b1bb; font-size: 11.5px; }
 .model-picker-foot button:hover { background: #211e25; color: #f4eee5; }
+
+/* Push-to-talk mic (components/VoiceInput.tsx) */
+.composer-mic { position: relative; flex: none; display: grid; place-items: center; width: 28px; height: 28px; border-radius: 6px; color: #8e8791; }
+.composer-mic:hover:not(:disabled) { color: #f4eee5; background: #232026; }
+.composer-mic.is-listening { color: #fff; background: #5a2b24; box-shadow: 0 0 0 calc(2px + var(--level, 0) * 6px) color-mix(in srgb, #e5574a, transparent 55%); transition: box-shadow 0.08s linear; }
+.composer-mic.is-transcribing { color: #e7c78d; }
+.composer-mic:disabled { opacity: 0.6; }

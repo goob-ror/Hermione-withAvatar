@@ -88,9 +88,31 @@ async function health(): Promise<{ ready: boolean; loading: boolean; error: stri
   }
 }
 
+/**
+ * Paused (a game or other fullscreen app is running): the model stays unloaded
+ * and nothing starts it — speech falls back or stays silent — until resumed.
+ */
+const pause = ((globalThis as any).__hermioneVoxPause ??= { reason: null as string | null })
+
+/** Unload now and keep it unloaded until voxResume(). */
+export async function voxSuspend(reason: string): Promise<void> {
+  pause.reason = reason
+  await voxUnload()
+}
+
+/** Allow the voice again; `preload` starts loading it right away. */
+export function voxResume(preload: boolean): void {
+  pause.reason = null
+  proc.failedAt = undefined
+  if (preload) void ensureVox()
+}
+
+export const voxPausedReason = () => pause.reason as string | null
+
 /** Start the service if it isn't running (no-op when installed and already up). */
 export async function ensureVox(): Promise<void> {
   if (!voxInstalled()) return
+  if (pause.reason) return
   if (proc.child && proc.child.exitCode === null) return
   if (await health()) return // already running (e.g. survived a hot reload)
   if (proc.failedAt && Date.now() - proc.failedAt < RETRY_AFTER_MS) return
@@ -131,15 +153,26 @@ export async function ensureVox(): Promise<void> {
   })
 }
 
-/** Stop the service now and give its GPU memory back. */
-export function voxUnload(): void {
-  stopTree(proc.child)
+/** Stop the service now and give its GPU memory back (also one this server didn't start). */
+export async function voxUnload(): Promise<void> {
+  if (proc.child && proc.child.exitCode === null) {
+    stopTree(proc.child)
+    proc.child = null
+    return
+  }
   proc.child = null
+  // Started by an earlier server (hot reload, another window): ask it to exit.
+  try {
+    await fetch(`${BASE}/shutdown`, { method: 'POST', signal: AbortSignal.timeout(2000) })
+  } catch {
+    /* not running */
+  }
 }
 
 /** Where the voice service is, WITHOUT starting it (status displays). */
 export async function voxPeek(): Promise<VoxHealth> {
   if (!voxInstalled()) return { state: 'off' }
+  if (pause.reason) return { state: 'idle', error: `paused: ${pause.reason}` }
   const h = await health()
   if (h?.ready) return { state: 'ready', voice: h.voice }
   if (h?.error) return { state: 'failed', error: h.error }
@@ -151,6 +184,7 @@ export async function voxPeek(): Promise<VoxHealth> {
 /** Where the voice service is. Calling it also starts the service. */
 export async function voxHealth(): Promise<VoxHealth> {
   if (!voxInstalled()) return { state: 'off' }
+  if (pause.reason) return { state: 'idle', error: `paused: ${pause.reason}` }
   await ensureVox()
   const h = await health()
   if (h?.ready) return { state: 'ready', voice: h.voice }
@@ -217,4 +251,36 @@ export async function voxStream(
   } catch {
     return null
   }
+}
+
+/** Start loading speech recognition (Whisper on CPU) ahead of the first push-to-talk. */
+export async function voxWarmAsr(): Promise<{ ready: boolean; error?: string | null } | null> {
+  if (!voxInstalled()) return null
+  await ensureVox()
+  try {
+    const r = await fetch(`${BASE}/asr/warm`, { signal: AbortSignal.timeout(3000) })
+    return r.ok ? await r.json() : null
+  } catch {
+    return null
+  }
+}
+
+/**
+ * Speech → text: `pcm` is 16 kHz mono 16-bit PCM. Runs on the CPU in the voice
+ * service, so it works while she is speaking. `lang` pins en/id; else detected.
+ */
+export async function voxTranscribe(pcm: Uint8Array, opts: { lang?: string; signal?: AbortSignal } = {}): Promise<{ text: string; ms: number }> {
+  if (!voxInstalled()) throw new Error('the voice service is not installed')
+  await ensureVox()
+  proc.lastUsed = Date.now()
+  const q = opts.lang === 'en' || opts.lang === 'id' ? `?lang=${opts.lang}` : ''
+  const res = await fetch(`${BASE}/asr${q}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/octet-stream' },
+    body: pcm as BodyInit,
+    signal: opts.signal ? AbortSignal.any([opts.signal, AbortSignal.timeout(60_000)]) : AbortSignal.timeout(60_000),
+  })
+  const data = await res.json().catch(() => ({}))
+  if (!res.ok) throw new Error(data?.error || `speech recognition failed (${res.status})`)
+  return { text: String(data.text ?? ''), ms: Number(data.ms) || 0 }
 }

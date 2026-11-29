@@ -63,6 +63,7 @@ import { QuestionCard, type QuestionData } from '@/components/QuestionCard'
 import { TokenCounter, EMPTY_USAGE, type UsageSum } from '@/components/TokenCounter'
 import { ContextMeter } from '@/components/ContextMeter'
 import { ModelPicker } from '@/components/ModelPicker'
+import { InterruptToggle, MicButton } from '@/components/VoiceInput'
 import { SharedTerminal } from '@/components/SharedTerminal'
 import { WelcomeScreen } from '@/components/WelcomeScreen'
 import { AvatarRemark } from '@/components/AvatarRemark'
@@ -2044,6 +2045,24 @@ export default function Page() {
             )}
             <div className="composer">
               {attachments.picker}
+              <MicButton
+                onText={(text) => {
+                  // Into the box, not sent: you check what she heard, then press Enter.
+                  setInput((prev) => (prev.trim() ? `${prev.trimEnd()} ${text}` : text))
+                  requestAnimationFrame(() => {
+                    const el = composerRef.current
+                    if (!el) return
+                    el.focus()
+                    el.setSelectionRange(el.value.length, el.value.length)
+                    el.style.height = 'auto'
+                    el.style.height = `${Math.min(el.scrollHeight, 160)}px`
+                  })
+                }}
+                onError={(m) => {
+                  setAttachError(m)
+                  setTimeout(() => setAttachError(''), 5000)
+                }}
+              />
               <textarea
                 ref={composerRef}
                 value={input}
@@ -2126,6 +2145,7 @@ export default function Page() {
                   {voice.enabled ? <Volume2 className="size-3.5" /> : <VolumeX className="size-3.5" />}
                   Voice
                 </button>
+                <InterruptToggle />
                 <HelperModels groups={modelGroups} />
                 <TokenCounter chat={chatUsage} today={todayUsage} />
                 <span>

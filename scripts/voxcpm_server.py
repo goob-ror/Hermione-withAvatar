@@ -208,6 +208,64 @@ def speak_stream(text, style="", lang=DEFAULT_LANG, steps=None):
     remember(key, to_wav(np.frombuffer(pcm, dtype="<i2").astype("float32") / 32767, state["sample_rate"]))
 
 
+# ── Speech recognition (push-to-talk) ────────────────────────────────────────
+# Whisper small, loaded on first use. On the GPU (fp16, ~0.9 GB) when there is
+# room — ~0.4 s per sentence — else on the CPU (~4 s), so it never squeezes the
+# voice model out of VRAM. HERMIONE_ASR_DEVICE=cpu|cuda forces one.
+ASR_MODEL = os.environ.get("HERMIONE_ASR_MODEL", "openai/whisper-small")
+# Measured on the RTX 4060 Laptop: with the voice loaded ~1.1 GB is free; Whisper
+# peaks at ~0.8 GB and the voice keeps its speed (0.86x) beside it.
+ASR_GPU_MIN_FREE_MB = 900
+ASR_LANGS = {"en": "english", "id": "indonesian"}
+asr = {"pipe": None, "error": None, "device": None}
+asr_lock = threading.Lock()
+
+
+def asr_device(torch):
+    forced = os.environ.get("HERMIONE_ASR_DEVICE", "").lower()
+    if forced in ("cpu", "cuda"):
+        return "cuda" if forced == "cuda" and torch.cuda.is_available() else "cpu"
+    if not torch.cuda.is_available():
+        return "cpu"
+    free_mb = torch.cuda.mem_get_info()[0] / 2**20
+    return "cuda" if free_mb >= ASR_GPU_MIN_FREE_MB else "cpu"
+
+
+def asr_pipe():
+    with asr_lock:
+        if asr["pipe"] is None and asr["error"] is None:
+            try:
+                t = time.time()
+                import torch
+                from transformers import pipeline
+
+                device = asr_device(torch)
+                kw = {"torch_dtype": torch.float16} if device == "cuda" else {}
+                asr["pipe"] = pipeline("automatic-speech-recognition", model=ASR_MODEL, device=device, **kw)
+                asr["device"] = device
+                log(f"speech recognition ({ASR_MODEL}) on {device}, loaded in {time.time() - t:.1f}s")
+            except Exception as e:  # noqa: BLE001
+                asr["error"] = f"{type(e).__name__}: {e}"
+                log(f"speech recognition failed to load: {asr['error']}")
+        return asr["pipe"]
+
+
+def transcribe(pcm16, lang=""):
+    """16 kHz mono 16-bit PCM → text. `lang` "en"/"id" pins the language; else Whisper detects it."""
+    import numpy as np
+
+    pipe = asr_pipe()
+    if pipe is None:
+        raise RuntimeError(asr["error"] or "speech recognition is unavailable")
+    audio = np.frombuffer(pcm16, dtype="<i2").astype("float32") / 32768.0
+    kwargs = {"task": "transcribe"}
+    if lang in ASR_LANGS:
+        kwargs["language"] = ASR_LANGS[lang]
+    with asr_lock:
+        out = pipe({"raw": audio, "sampling_rate": 16000}, generate_kwargs=kwargs)
+    return " ".join(str(out.get("text", "")).split())
+
+
 class Handler(BaseHTTPRequestHandler):
     def log_message(self, *args):  # keep the app's log quiet
         pass
@@ -223,9 +281,21 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         if self.path == "/health":
             return self.send_json(200, state)
+        if self.path == "/asr/warm":
+            # Load recognition ahead of the first push-to-talk (a few seconds on CPU).
+            threading.Thread(target=asr_pipe, daemon=True).start()
+            return self.send_json(200, {"ready": asr["pipe"] is not None, "device": asr["device"], "error": asr["error"]})
         self.send_json(404, {"error": "not found"})
 
     def do_POST(self):
+        if self.path.startswith("/asr"):
+            return self.handle_asr()
+        if self.path == "/shutdown":
+            # The app frees the GPU (game running, hidden for a long time). Local only.
+            self.send_json(200, {"ok": True})
+            log("asked to unload; exiting")
+            threading.Timer(0.2, lambda: os._exit(0)).start()
+            return
         if self.path not in ("/tts", "/stream"):
             return self.send_json(404, {"error": "not found"})
         if not state["ready"]:
@@ -260,6 +330,25 @@ class Handler(BaseHTTPRequestHandler):
             self.wfile.write(data)
         except Exception as e:  # noqa: BLE001
             log(f"tts failed: {e}")
+            self.send_json(500, {"error": str(e)})
+
+    def handle_asr(self):
+        """POST /asr?lang=en|id, body: 16 kHz mono 16-bit PCM (≤ 60 s) → {"text", "ms"}."""
+        try:
+            length = int(self.headers.get("Content-Length", "0"))
+            if length <= 0 or length > 16000 * 2 * 60:
+                return self.send_json(400, {"error": "send 16 kHz mono 16-bit PCM, at most 60 seconds"})
+            pcm = self.rfile.read(length)
+            lang = ""
+            if "?" in self.path:
+                from urllib.parse import parse_qs
+
+                lang = (parse_qs(self.path.split("?", 1)[1]).get("lang") or [""])[0].lower()
+            t = time.time()
+            text = transcribe(pcm, lang)
+            self.send_json(200, {"text": text, "ms": int((time.time() - t) * 1000)})
+        except Exception as e:  # noqa: BLE001
+            log(f"asr failed: {e}")
             self.send_json(500, {"error": str(e)})
 
 
