@@ -167,29 +167,63 @@ function sessionFromStored(stored: SessionData): Session {
   }
 }
 
-function sessionToStored(session: Session): SessionData {
+/**
+ * The chat transcript (what the UI shows) from the working history — the same shape
+ * as the live view: one agent bubble per turn. What she says before a tool call
+ * ("Let me read the file…") is commentary, kept as `notes` for the activity row,
+ * not a bubble of its own.
+ */
+export function transcriptFromHistory(history: ChatMessage[], fallbackModel?: string, now = Date.now()): SessionMessage[] {
   const messages: SessionMessage[] = []
+  let turn: { answer: string[]; notes: string[]; time?: string; model?: string } | null = null
+  const flush = () => {
+    if (turn && (turn.answer.length || turn.notes.length)) {
+      messages.push({
+        role: 'agent',
+        text: turn.answer.join('\n\n'),
+        time: turn.time ?? new Date(now).toISOString(),
+        modelUsed: turn.model ?? fallbackModel,
+        ...(turn.notes.length ? { notes: turn.notes } : {}),
+      })
+    }
+    turn = null
+  }
+
+  for (const msg of history) {
+    const time = new Date(msg.at ?? now).toISOString()
+    if (msg.role === 'user') {
+      // Text-protocol tool results ride as user messages — part of the turn, not the transcript.
+      if (isToolResultText(msg.content)) continue
+      flush()
+      messages.push({ role: 'user', text: msg.content, time, ...(msg.images?.length ? { images: msg.images } : {}) })
+    } else if (msg.role === 'assistant') {
+      const text = msg.content.trim()
+      if (!text) continue // frames that only carry a tool call have no visible text
+      turn ??= { answer: [], notes: [] }
+      turn.time ??= time
+      turn.model = msg.model ?? turn.model
+      if (msg.tool_calls?.length) turn.notes.push(text)
+      else turn.answer.push(msg.content)
+    }
+  }
+  flush()
+  return messages
+}
+
+function sessionToStored(session: Session): SessionData {
   let firstUserMessage: string | undefined
   const now = Date.now()
 
   for (const msg of session.messages) {
     // Stamp once, on first save — later saves keep the original time.
     if (msg.role !== 'system' && !msg.at) msg.at = now
-    const time = new Date(msg.at ?? now).toISOString()
-
-    if (msg.role === 'user') {
-      // Text-protocol tool results ride as user messages — not part of the transcript.
-      if (isToolResultText(msg.content)) continue
-      messages.push({ role: 'user', text: msg.content, time, ...(msg.images?.length ? { images: msg.images } : {}) })
+    if (msg.role === 'user' && !isToolResultText(msg.content) && !firstUserMessage) {
       // The title is what you typed, not a pasted file.
       const typed = splitMessage(msg.content).text || (msg.images?.length ? 'Image' : '')
-      if (!firstUserMessage && typed) firstUserMessage = typed.slice(0, 100)
-    } else if (msg.role === 'assistant') {
-      // Frames that only carry a tool call have no visible text.
-      if (!msg.content.trim()) continue
-      messages.push({ role: 'agent', text: msg.content, time, modelUsed: msg.model ?? session.model })
+      if (typed) firstUserMessage = typed.slice(0, 100)
     }
   }
+  const messages = transcriptFromHistory(session.messages, session.model, now)
 
   const history = session.messages
     .filter((m) => m.role !== 'system')

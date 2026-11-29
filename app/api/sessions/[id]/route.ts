@@ -1,5 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { loadSession, type SessionData } from '@/lib/storage/sessions'
+import { transcriptFromHistory } from '@/lib/agent/session'
+import type { ChatMessage } from '@/lib/agent/types'
 
 /**
  * GET /api/sessions/[id] — load a specific session by ID
@@ -21,6 +23,11 @@ export async function GET(
       return NextResponse.json({ error: 'Session not found' }, { status: 404 })
     }
 
+    // Rebuild the bubbles from the working history, so sessions saved before turns were
+    // grouped (one bubble per "Let me…" line) show like the live view too.
+    if (Array.isArray(session.history) && session.history.length) {
+      session.messages = transcriptFromHistory(session.history as unknown as ChatMessage[], session.model)
+    }
     return NextResponse.json({ session })
   } catch (err) {
     return NextResponse.json(

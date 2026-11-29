@@ -757,6 +757,9 @@ export default function Page() {
             thinkingText: msg.thinkingText || '',
             time: msg.time,
             modelUsed: msg.modelUsed,
+            ...(Array.isArray(msg.notes) && msg.notes.length
+              ? { steps: msg.notes.map((text: string) => ({ kind: 'note' as const, text })) }
+              : {}),
             toolCards: [],
             approvals: [],
             done: true, // saved replies are finished: show their action row

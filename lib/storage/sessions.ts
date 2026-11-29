@@ -24,6 +24,8 @@ export interface SessionMessage {
   modelUsed?: string
   /** Pictures attached to a user message (served by /api/attachments/<name>). */
   images?: string[]
+  /** Agent: what she said before each tool call this turn (shown in the activity row, not as bubbles). */
+  notes?: string[]
 }
 
 export interface SessionData {
