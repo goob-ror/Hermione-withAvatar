@@ -1,15 +1,30 @@
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'fs'
+import { tmpdir } from 'os'
+import { dirname, join } from 'path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
 // Never reach the real voice service: an unused port (connection refused at once).
 // Set before the modules load, since they read it once.
 process.env.VOXCPM_PORT = '1'
+// A stand-in voice install (empty python + script files) so voxInstalled() is true on
+// any machine. The real service never starts: it's paused, and the port is unused.
+const fakeHome = mkdtempSync(join(tmpdir(), 'hermione-voice-'))
+for (const f of ['.venv/bin/python', '.venv/Scripts/python.exe']) {
+  mkdirSync(dirname(join(fakeHome, f)), { recursive: true })
+  writeFileSync(join(fakeHome, f), '')
+}
+process.env.HERMIONE_VOICE_HOME = fakeHome
+delete process.env.HERMIONE_VOXCPM
 let vox: typeof import('@/lib/tts/voxcpm')
 let route: typeof import('@/app/api/voice/power/route')
 beforeAll(async () => {
   vox = await import('@/lib/tts/voxcpm')
   route = await import('@/app/api/voice/power/route')
 })
-afterAll(() => vox.voxResume(false))
+afterAll(() => {
+  vox.voxResume(false)
+  rmSync(fakeHome, { recursive: true, force: true })
+})
 
 const post = (body: object) =>
   route.POST(new Request('http://127.0.0.1/api/voice/power', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }) as any)

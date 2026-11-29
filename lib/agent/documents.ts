@@ -33,7 +33,8 @@ export function detectDocument(output: string): MadeDocument | null {
   const thumb = typeof previews[0] === 'string' ? (previews[0] as string) : null
   return {
     id: `doc_${Buffer.from(report.docx).toString('base64url').slice(-16)}_${Date.now().toString(36)}`,
-    title: path.basename(report.docx).replace(/\.docx$/i, ''),
+    // win32.basename splits on both / and \, so a Windows path names the card right on Linux too.
+    title: path.win32.basename(report.docx).replace(/\.docx$/i, ''),
     docx: report.docx,
     pdf,
     pages: Number.isFinite(report.pages) ? Number(report.pages) : null,

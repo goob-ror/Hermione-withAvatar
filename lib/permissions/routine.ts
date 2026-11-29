@@ -18,6 +18,9 @@ const GIT_READ = new Set(['status', 'diff', 'log', 'show', 'rev-parse', 'ls-file
 const SCRIPT_EXT = /\.(js|mjs|cjs|ts|mts|py)$/i
 
 function inside(root: string, p: string): boolean {
+  // On Linux/macOS "C:\x" or "\\host\share" is just an odd file name, but it is
+  // meant as a path outside the project: never treat it as routine.
+  if (path.sep === '/' && (/^[a-zA-Z]:[\\/]/.test(p) || p.startsWith('\\\\'))) return false
   const rel = path.relative(root, path.resolve(root, p))
   return !rel.startsWith('..') && !path.isAbsolute(rel)
 }

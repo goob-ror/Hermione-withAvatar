@@ -235,13 +235,18 @@ describe('the tool set', () => {
 })
 
 describe('shell_run on Windows', () => {
-  it('runs npm / npx through Node, never a .cmd shim', () => {
+  // Needs Windows' Node layout (npm-cli.js right next to node.exe); Linux/macOS keep it in lib/.
+  it.skipIf(process.platform !== 'win32')('runs npm / npx through Node, never a .cmd shim', () => {
     const r1 = resolveCommand('npm', ['test'], 'win32')
     if ('error' in r1) throw new Error(r1.error)
     expect(r1.file).toBe(process.execPath)
     expect(r1.args[0]).toMatch(/npm-cli\.js$/)
     expect(r1.args.slice(1)).toEqual(['test'])
+  })
+
+  it('leaves commands alone on Linux / macOS', () => {
     expect(resolveCommand('git', ['status'], 'linux')).toEqual({ file: 'git', args: ['status'] })
+    expect(resolveCommand('npm', ['test'], 'darwin')).toEqual({ file: 'npm', args: ['test'] })
   })
 
   it.skipIf(process.platform !== 'win32')('grep, ls and npm actually start', async () => {
