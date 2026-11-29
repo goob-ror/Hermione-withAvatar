@@ -16,6 +16,8 @@ export interface VideoInfo {
   bytes: number | null
   /** Has a sound track (missing on cards from before sound existed). */
   sound?: boolean
+  /** Credit lines for open-license sound in it. */
+  credits?: string[]
 }
 
 const pretty = (title: string) => title.replace(/[-_]+/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase())
@@ -57,6 +59,17 @@ export function VideoCard({ video, sessionId }: { video: VideoInfo; sessionId: s
           <strong title={video.video}>{pretty(video.title)}</strong>
         </div>
         <span className="video-meta">{meta.join(' · ')}</span>
+        {video.credits && video.credits.length > 0 && (
+          <div
+            className="video-credits"
+            title="Open-license sound in this video — include these lines where you post it"
+          >
+            <span>Music &amp; sound credits</span>
+            {video.credits.map((c) => (
+              <p key={c}>{c}</p>
+            ))}
+          </div>
+        )}
         <div className="video-actions">
           <a href={fileUrl(video.video, sessionId)} target="_blank" rel="noopener noreferrer">
             <ExternalLink className="size-3.5" /> Open

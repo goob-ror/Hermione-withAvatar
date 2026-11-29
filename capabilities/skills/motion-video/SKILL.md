@@ -37,14 +37,25 @@ the clock (CSS animations, timers, `requestAnimationFrame`, `performance.now`,
      `voice_record` one line per scene → `vo-01.wav`, `vo-02.wav` … It returns each
      line's exact length — **record first, then time the scenes to the voice**.
    - **Music** for mood and pace (promos, intros, social clips, anything without
-     narration feels empty without it). In order: the operator's own music file;
-     `music_make` (ElevenLabs, they approve the cost); or a free offline bed:
-     `node {{SKILL_DIR}}/sounds.mjs bed <folder>/music.wav --style ambient|pulse|uplift --seconds <video length> [--bpm 100] [--key C] [--minor]`.
+     narration feels empty without it). In order:
+     1. the operator's own music file, if they gave one;
+     2. **compose it** (default): write a score — tempo, chords, sections that follow
+        the storyboard, a build into a drop on the big reveal — and render it:
+        `node {{SKILL_DIR}}/score.mjs <folder>/music.json` → `music.wav` +
+        `music.times.js` (beats, bars, kicks, drops for syncing the visuals).
+        Format, presets and good progressions: `skill_read motion-video SCORE.md`.
+     3. a **library track** when the operator wants a real recorded genre (acoustic
+        guitar, orchestra, vocals-free pop…): `sound_search` (open-license music from
+        Openverse — CC0/public domain or CC BY), then `sound_fetch` the best match. Its
+        credit is collected automatically; CC BY must be credited where it's posted.
+     ElevenLabs is for your voice only — never for music or effects. Never download
+     music from anywhere else (copyrighted tracks get videos taken down).
    - **Sound effects** on the motion (whooshes on transitions, pops on elements
      appearing, an impact when the title lands, ticks on a counter). Free offline kit:
-     `node {{SKILL_DIR}}/sounds.mjs kit <folder>/sfx` (whoosh, swipe, riser, pop,
-     click, tick, ding, chime, success, impact, boom, typing, notify, glitch).
-     Something specific (a door, rain, a crowd) → `sound_effect` (ElevenLabs).
+     `node {{SKILL_DIR}}/sounds.mjs kit <folder>/sfx` (whoosh, swipe, riser, reverse,
+     pop, click, tick, ding, chime, success, impact, boom, subdrop, crash, typing,
+     notify, glitch) — or as `hits` inside the score. Something specific (a door,
+     rain, a crowd, a camera shutter) → `sound_search` with `kind: "sfx"`.
    - **Silent** only when the operator asks, or it's a loop for a website/slide.
    If the operator said what they want (e.g. "just music", "no voice"), do exactly that.
 4. **Design the look**: a palette (background, ink, one accent), one or two fonts,
@@ -64,9 +75,15 @@ the clock (CSS animations, timers, `requestAnimationFrame`, `performance.now`,
    ```
    `data-start` (s on the video timeline), `data-volume` (0–1+), `data-trim` (skip
    the first s of the file), `data-length`, `data-fade-in` / `data-fade-out` (music
-   defaults 1 s / 2 s), `data-loop` (repeat to the end), `data-duck` (music level
-   while the voice speaks, default 0.3 — the renderer lowers it automatically).
-   WAV, MP3 and OGG all work.
+   fades only where it is cut: a trimmed start, or an end the video cuts off — a
+   composed score keeps its own ending), `data-loop` (repeat to the end),
+   `data-duck` (music level while the voice speaks, default 0.3 — the renderer lowers
+   it automatically). WAV, MP3 and OGG all work.
+   With a composed score, add `<script src="music.times.js"></script>` and sync
+   the motion to `SCORE` (scene cuts on `SCORE.bars`, pulses on `SCORE.kicks`, the
+   reveal on `SCORE.drops[0]`) — see SCORE.md.
+   The final mix is mastered to **-14 LUFS** (YouTube/TikTok/Instagram level) with
+   peaks under -1 dB; `loudness=-16` in the meta tag changes the target.
    **Facts only**: every name, number, claim, logo and quote comes from the operator
    or the sources you read — never invent stats or testimonials to fill a scene.
 6. **Render** with `shell_run`:
@@ -77,7 +94,8 @@ the clock (CSS animations, timers, `requestAnimationFrame`, `performance.now`,
    `poster.jpg`, and `sound.png` when it has sound) and prints a JSON report with
    the size, length, codecs, the sound tracks and **warnings** (page errors, missing
    files, "nothing moves", a voice line cut off by the end, overlapping voice lines,
-   sound too quiet).
+   sound silent or very quiet sources) and `credits` (open-license sound used — also
+   written to `<name>-CREDITS.md`).
    Rendering takes about 1–3× the video's length; give `shell_run` a long enough
    timeout for long videos.
 7. **Watch it** — always, before you say it's done: `image_view` on
@@ -104,9 +122,11 @@ the clock (CSS animations, timers, `requestAnimationFrame`, `performance.now`,
 ## Hard limits (say so instead of faking it)
 - You can't hear the result: judge the sound by the report and `sound.png`, and keep
   levels to the defaults in `GUIDE.md`.
-- Sound effects and music from ElevenLabs need it set up (Voice settings) and cost
-  the operator's credits; the offline kit and beds are free. Never download music
-  from the web — copyrighted tracks get videos taken down.
+- Music and effects come only from: your score (score.mjs), the offline kit, the
+  operator's own files, or Openverse via `sound_search` (CC0 / public domain / CC BY,
+  never non-commercial). ElevenLabs is only for your voice.
+- CC BY tracks: hand over the credit lines (in the report and `<name>-CREDITS.md`)
+  and tell the operator to put them in the post's description.
 - No voice available (`voice_record` says so): tell the operator, then make it with
   music + on-screen text instead of skipping the video.
 - Up to 180 s, 60 fps, 3840 px on a side. Keep it short: most motion pieces are 5–30 s.

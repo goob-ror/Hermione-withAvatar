@@ -66,6 +66,8 @@ const fps = clamp(Math.round(num(flags.fps) ?? num(meta.fps) ?? 30), 1, 60)
 let duration = num(flags.duration) ?? num(meta.duration)
 const posterAt = num(flags.poster) ?? num(meta.poster)
 const bitrateMbps = num(flags.bitrate) ?? num(meta.bitrate)
+/** Integrated loudness of the sound, LUFS: -14 is what YouTube, TikTok, Instagram and Spotify play at. */
+const loudnessTarget = clamp(num(flags.loudness) ?? num(meta.loudness) ?? -14, -30, -8)
 
 if (!Number.isFinite(width) || !Number.isFinite(height) || width < 16 || height < 16)
   fail(`bad size ${width}x${height}`)
@@ -223,8 +225,13 @@ async function render() {
         end,
         volume: t.volume,
         trim: t.trim,
-        fadeIn: t.fadeIn,
-        fadeOut: t.fadeOut,
+        // Music fades only where it is cut: into a trimmed start, out of a cut-off end
+        // (a composed score has its own intro and ending).
+        fadeIn: Math.max(0, t.fadeIn ?? (t.kind === 'music' && t.trim > 0 ? 1 : 0)),
+        fadeOut: Math.max(
+          0,
+          t.fadeOut ?? (t.kind === 'music' && (t.loop || naturalEnd(t) > videoSeconds + 0.05) ? 2 : 0),
+        ),
         loop: t.loop,
         duck: t.duck,
       }
@@ -236,11 +243,16 @@ async function render() {
           `voice lines overlap at ${round(voices[k].start)} s (${tracks[voices[k - 1].index].label} and ${tracks[voices[k].index].label})`,
         )
     }
-    const levels = await encPage.evaluate(([p, d]) => window.__enc.mix(p, d), [plan, videoSeconds])
+    const levels = await encPage.evaluate(
+      ([p, d, l]) => window.__enc.mix(p, d, l),
+      [plan, videoSeconds, loudnessTarget],
+    )
     audio = {
       codec: codecs.audio,
       peak: round(levels.peak),
-      loudness: round(20 * Math.log10(Math.max(1e-6, levels.rms))),
+      peakDb: round(20 * Math.log10(Math.max(1e-6, levels.peak))),
+      loudness: Number.isFinite(levels.loudness) ? round(levels.loudness) : null,
+      loudnessTarget,
       tracks: plan.map((t) => ({
         kind: t.kind,
         file: tracks[t.index].path,
@@ -251,8 +263,15 @@ async function render() {
       })),
       wave: levels.wave,
     }
-    if (levels.rms > 0 && 20 * Math.log10(levels.rms) < -32)
-      warnings.push('the sound is very quiet overall — raise data-volume')
+    if (!Number.isFinite(levels.loudness)) warnings.push('the sound is silent — check the files and data-volume')
+    else if (levels.gainDb > 18)
+      warnings.push(
+        `the mix needed +${round(levels.gainDb)} dB to reach ${loudnessTarget} LUFS — the sources are very quiet`,
+      )
+    else if (Math.abs(levels.loudness - loudnessTarget) > 1)
+      warnings.push(
+        `loudness ${round(levels.loudness)} LUFS, target ${loudnessTarget} — very peaky material (lots of silence or hits); check the mix`,
+      )
   }
 
   // Preview frames: evenly spaced, plus the poster.
@@ -297,6 +316,40 @@ async function render() {
     sheet = path.join(previewDir, 'sheet.jpg')
     await makeSheet(ctx, previews, sheet)
   }
+  // Credits: every track fetched with sound_fetch has a .credit.json beside it.
+  const credits = []
+  for (const t of tracks) {
+    if (!t.path || /^https?:/.test(t.path)) continue
+    try {
+      const c = JSON.parse(readFileSync(`${t.path}.credit.json`, 'utf8'))
+      if (c?.line && !credits.some((x) => x.line === c.line))
+        credits.push({
+          line: c.line,
+          license: c.license ?? null,
+          page: c.page ?? null,
+          required: !!c.creditRequired,
+          file: t.path,
+        })
+    } catch {
+      /* no credit file: her own voice, composed or kit sound */
+    }
+  }
+  let creditsFile = null
+  if (credits.length) {
+    creditsFile = path.join(path.dirname(outPath), `${name}-CREDITS.md`)
+    const body = [
+      `# Credits — ${name}.mp4`,
+      '',
+      credits.some((c) => c.required)
+        ? 'Put these lines in the description wherever the video is posted (the CC BY license requires it).'
+        : 'Public-domain sound: no credit required, listed for reference.',
+      '',
+      ...credits.map((c) => `- ${c.line}${c.page ? ` — ${c.page}` : ''}`),
+      '',
+    ].join('\n')
+    writeFileSync(creditsFile, body)
+  }
+
   let soundTimeline = null
   if (!flags['no-preview'] && audio) {
     soundTimeline = path.join(previewDir, 'sound.png')
@@ -330,7 +383,17 @@ async function render() {
     distinctFrames: hashes.size,
     codec,
     bitrate,
-    audio: audio ? { codec: audio.codec, peak: audio.peak, loudness: audio.loudness, tracks: audio.tracks } : null,
+    audio: audio
+      ? {
+          codec: audio.codec,
+          loudness: audio.loudness,
+          loudnessTarget: audio.loudnessTarget,
+          peakDb: audio.peakDb,
+          tracks: audio.tracks,
+        }
+      : null,
+    credits,
+    creditsFile,
     soundTimeline,
     bytes: bytes.length,
     renderSeconds: round((Date.now() - started) / 1000),
@@ -369,7 +432,7 @@ async function makeSoundTimeline(ctx, audio, frames, seconds, file) {
   const waveTop = y + 14
   const waveH = 120
   const mid = waveTop + waveH / 2
-  svg += `<text x="10" y="${mid + 4}" fill="#d7d2cf" font-size="13">mix · peak ${audio.peak} · ${audio.loudness} dB</text>`
+  svg += `<text x="10" y="${mid + 4}" fill="#d7d2cf" font-size="13">mix · ${audio.loudness ?? '—'} LUFS · peak ${audio.peakDb} dB</text>`
   const pts = audio.wave.map((v, i) => [left + ((W - left - 20) * i) / audio.wave.length, v])
   svg += `<path d="M${pts.map(([px, v]) => `${px.toFixed(1)},${(mid - (v * waveH) / 2).toFixed(1)}`).join('L')}L${pts
     .reverse()
@@ -486,8 +549,8 @@ const CLOCK = `(() => {
           volume: Math.max(0, n('volume', 1)),
           trim: Math.max(0, n('trim', 0)),
           length: n('length', null),
-          fadeIn: Math.max(0, n('fadeIn', music ? 1 : 0)),
-          fadeOut: Math.max(0, n('fadeOut', music ? 2 : 0)),
+          fadeIn: n('fadeIn', null),
+          fadeOut: n('fadeOut', null),
           loop: a.loop || 'loop' in a.dataset,
           duck: Math.max(0, Math.min(1, n('duck', music ? 0.3 : 1))),
         }
@@ -551,6 +614,74 @@ const ENCODER = `(() => {
     const hit = levels.find(([max, rate]) => mbs <= max && mbs * f <= rate)
     return (hit || levels[levels.length - 1])[2]
   }
+  /** Integrated loudness, ITU-R BS.1770 (K-weighting, 400 ms blocks, absolute and relative gates), in LUFS. */
+  function lufs(L, R) {
+    const kw = (x) => {
+      const st = [[1.53512485958697, -2.69169618940638, 1.19839281085285, -1.69065929318241, 0.73248077421585], [1, -2, 1, -1.99004745483398, 0.99007225036621]]
+      let src = x
+      for (const [b0, b1, b2, a1, a2] of st) {
+        const y = new Float32Array(src.length)
+        let x1 = 0, x2 = 0, y1 = 0, y2 = 0
+        for (let i = 0; i < src.length; i++) {
+          const v = b0 * src[i] + b1 * x1 + b2 * x2 - a1 * y1 - a2 * y2
+          x2 = x1; x1 = src[i]; y2 = y1; y1 = v
+          y[i] = v
+        }
+        src = y
+      }
+      return src
+    }
+    const kl = kw(L)
+    const kr = kw(R)
+    const block = Math.round(0.4 * SR)
+    const hop = Math.round(0.1 * SR)
+    const z = []
+    for (let s0 = 0; s0 + block <= kl.length; s0 += hop) {
+      let acc = 0
+      for (let i = s0; i < s0 + block; i++) acc += kl[i] * kl[i] + kr[i] * kr[i]
+      z.push(acc / block)
+    }
+    if (!z.length) {
+      let acc = 0
+      for (let i = 0; i < kl.length; i++) acc += kl[i] * kl[i] + kr[i] * kr[i]
+      z.push(acc / Math.max(1, kl.length))
+    }
+    const loud = (m) => -0.691 + 10 * Math.log10(m)
+    const abs = z.filter((m) => m > 0 && loud(m) > -70)
+    if (!abs.length) return -Infinity
+    const rel = loud(abs.reduce((a, b) => a + b, 0) / abs.length) - 10
+    const gated = abs.filter((m) => loud(m) > rel)
+    return loud(gated.reduce((a, b) => a + b, 0) / gated.length)
+  }
+  /** Look-ahead peak limiter (3 ms ahead, 80 ms release) to a ceiling, in place. */
+  function limit(L, R, ceil) {
+    const n = L.length
+    const la = Math.round(0.003 * SR)
+    const need = new Float32Array(n)
+    for (let i = 0; i < n; i++) need[i] = Math.min(1, ceil / Math.max(Math.abs(L[i]), Math.abs(R[i]), 1e-9))
+    // Sliding-window minimum over [i, i + la] (monotonic deque).
+    const win = new Float32Array(n)
+    const dq = new Int32Array(n + 1)
+    let head = 0, tail = 0
+    for (let j = 0; j < n + la; j++) {
+      if (j < n) {
+        while (tail > head && need[dq[tail - 1]] >= need[j]) tail--
+        dq[tail++] = j
+      }
+      const i = j - la
+      if (i >= 0) {
+        while (dq[head] < i) head++
+        win[i] = need[dq[head]]
+      }
+    }
+    const rel = 1 - Math.exp(-1 / (0.08 * SR))
+    let g = 1
+    for (let i = 0; i < n; i++) {
+      g = win[i] < g ? win[i] : g + (1 - g) * rel
+      L[i] = Math.max(-ceil, Math.min(ceil, L[i] * g))
+      R[i] = Math.max(-ceil, Math.min(ceil, R[i] * g))
+    }
+  }
   /** AAC plays everywhere; Opus (in MP4) is the fallback where the browser has no AAC encoder. */
   async function pickAudio() {
     if (typeof AudioEncoder === 'undefined') return null
@@ -611,16 +742,10 @@ const ENCODER = `(() => {
      * volume, trim, length, loop, fades, music ducked under the voice, and a
      * limiter on the master so nothing clips. Returns levels and a waveform.
      */
-    async mix(tracks, duration) {
+    async mix(tracks, duration, target) {
       const len = Math.max(1, Math.ceil(duration * SR))
       const ctx = new OfflineAudioContext(2, len, SR)
-      const limiter = ctx.createDynamicsCompressor()
-      limiter.threshold.value = -3
-      limiter.knee.value = 3
-      limiter.ratio.value = 20
-      limiter.attack.value = 0.002
-      limiter.release.value = 0.15
-      limiter.connect(ctx.destination)
+      const limiter = ctx.destination // mastering happens below, on the samples
 
       // When the voice speaks (merged, with a little room around it).
       const voice = tracks.filter((t) => t.kind === 'voice' && decoded[t.index]).map((t) => [t.start, t.end]).sort((a, b) => a[0] - b[0])
@@ -665,9 +790,25 @@ const ENCODER = `(() => {
       }
       const mixed = await ctx.startRendering()
 
-      // Levels and a waveform for the timeline picture.
+      // Master: bring the mix to the target loudness (LUFS), peaks held under -1 dB.
       const L = mixed.getChannelData(0)
       const R = mixed.getChannelData(1)
+      const before = lufs(L, R)
+      let gainDb = 0
+      let after = before
+      if (Number.isFinite(before)) {
+        for (let round = 0; round < 4; round++) {
+          const step = target - after
+          if (Math.abs(step) < 0.2) break
+          gainDb += step
+          const g = Math.pow(10, step / 20)
+          for (let i = 0; i < len; i++) { L[i] *= g; R[i] *= g }
+          limit(L, R, Math.pow(10, -1.2 / 20))
+          after = lufs(L, R)
+        }
+      }
+
+      // Levels and a waveform for the timeline picture.
       let peak = 0
       let sum = 0
       const bins = 1200
@@ -697,7 +838,7 @@ const ENCODER = `(() => {
         await aenc.flush()
         aenc.close()
       }
-      return { peak, rms: Math.sqrt(sum / (len * 2)), wave }
+      return { peak, rms: Math.sqrt(sum / (len * 2)), wave, loudness: after, before, gainDb }
     },
     async add(b64, i) {
       if (failure) throw failure

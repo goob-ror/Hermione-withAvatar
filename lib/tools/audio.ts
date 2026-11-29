@@ -3,17 +3,19 @@ import path from 'path'
 import type { ToolDef, ToolResult } from '@/lib/agent/types'
 import { displayPath, resolveAllowed } from '@/lib/agent/paths'
 import { cleanForSpeech, pcmToWav } from '@/lib/tts/audio'
-import { elevenMusic, elevenSoundEffect, elevenStream, loadElevenConfig, wantsEleven } from '@/lib/tts/elevenlabs'
+import { publicFetch } from '@/lib/http/publicFetch'
+import { elevenStream, loadElevenConfig, wantsEleven } from '@/lib/tts/elevenlabs'
 import { sanitizeTags, stripTags } from '@/lib/tts/expression'
 import { isIndonesian, type VoiceLang } from '@/lib/tts/language'
 import { readWav } from '@/lib/tts/speech'
 import { voxHealth, voxInstalled, voxSpeak } from '@/lib/tts/voxcpm'
 
 /**
- * Sound for her videos (motion-video skill): her own voice as narration, and
- * sound effects and music from ElevenLabs. Each writes an audio file the video
- * page then places on its timeline with <audio data-track=…>.
- * Without ElevenLabs she uses the skill's offline kit (sounds.mjs).
+ * Sound for her videos (motion-video skill): her own voice as narration
+ * (voice_record — ElevenLabs is used for her voice only), and open-license
+ * music and sound effects from Openverse (sound_search / sound_fetch). Music is
+ * otherwise composed by the skill's score.mjs and effects come from its offline
+ * kit. Each writes an audio file the video page places with <audio data-track=…>.
  */
 
 const MAX_VOICE_CHARS = 1500
@@ -31,8 +33,6 @@ function target(p: unknown, ext: string[]): string {
 
 const fail = (err: unknown): ToolResult => ({ ok: false, output: String((err as Error)?.message ?? err) })
 const secs = (s: number) => Math.round(s * 100) / 100
-/** Length of a 128 kbit/s MP3 (what ElevenLabs returns). */
-const mp3Seconds = (bytes: number) => secs((bytes * 8) / 128_000)
 
 /** The narration line as it is sent to the voice: no Markdown, no expression tags. Names stay as written. */
 export function narrationLine(text: string): string {
@@ -114,88 +114,214 @@ export const voiceRecord: ToolDef = {
   },
 }
 
-export const soundEffect: ToolDef = {
-  name: 'sound_effect',
+/* ------------------------------------------------------------------ */
+/* Open-license music and sound effects (Openverse)                    */
+/* ------------------------------------------------------------------ */
+
+const OPENVERSE = 'https://api.openverse.org/v1/audio/'
+const UA = { 'User-Agent': 'Hermione/0.6 (local assistant; motion-video)', Accept: 'application/json' }
+/** Free to use in a video, commercially, with credit at most. Never NC (non-commercial) or ND (no derivatives). */
+const SAFE = ['cc0', 'pdm', 'by']
+const MAX_DOWNLOAD = 40 * 1024 * 1024
+
+export interface OpenverseAudio {
+  id: string
+  title?: string
+  creator?: string
+  license: string
+  license_version?: string
+  license_url?: string
+  foreign_landing_url?: string
+  url?: string
+  duration?: number | null
+  source?: string
+  filetype?: string | null
+  tags?: { name: string }[]
+  attribution?: string
+}
+
+const LICENSE_NAME: Record<string, string> = {
+  cc0: 'CC0 (public domain)',
+  pdm: 'Public Domain',
+  by: 'CC BY',
+  'by-sa': 'CC BY-SA',
+}
+const licenseText = (a: OpenverseAudio) =>
+  `${LICENSE_NAME[a.license] ?? a.license.toUpperCase()}${a.license_version && !['cc0', 'pdm'].includes(a.license) ? ` ${a.license_version}` : ''}`
+const mmss = (ms?: number | null) => {
+  if (!ms) return '?'
+  const s = Math.round(ms / 1000)
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`
+}
+/** Credit is required for CC BY / BY-SA; nice for the rest. */
+export function creditLine(a: OpenverseAudio): string {
+  return (
+    a.attribution?.replace(/\s*To view a copy of this license.*$/i, '').trim() ||
+    `"${a.title ?? 'Untitled'}" by ${a.creator ?? 'unknown'} is licensed under ${licenseText(a)}.`
+  )
+}
+
+export const soundSearch: ToolDef = {
+  name: 'sound_search',
   description:
-    'Generate a sound effect from a description with ElevenLabs (e.g. "soft cinematic whoosh", "glass ping", "crowd cheering", "rain on a window") to an .mp3, for a video. Uses ElevenLabs credits. ' +
-    "For common motion-graphics sounds (whoosh, pop, click, riser, impact, ding…) prefer the motion-video skill's free offline kit.",
-  group: 'shell',
+    'Search open-license MUSIC tracks or SOUND EFFECTS for a video on Openverse (Jamendo, Freesound, ccMixter, Wikimedia — free, no key). ' +
+    'Only licenses that allow use in any video: CC0 and Public Domain (no credit needed) and CC BY (credit required — added to the video automatically). ' +
+    'Use descriptive words: genre, mood, instruments ("upbeat acoustic corporate", "cinematic piano emotional", "door slam", "rain on window"). Then sound_fetch the one you pick.',
+  group: 'browse',
   tier: 'auto',
   parameters: {
     type: 'object',
     properties: {
-      prompt: { type: 'string', description: 'What it should sound like, concretely' },
-      path: { type: 'string', description: 'The .mp3 file to write, e.g. videos/launch/sfx-door.mp3' },
-      seconds: { type: 'number', description: 'Length, 0.5–30 s (optional: ElevenLabs picks)' },
-      loop: { type: 'boolean', description: 'Make it loop seamlessly (ambiences)' },
+      query: { type: 'string', description: 'What to look for' },
+      kind: { type: 'string', enum: ['music', 'sfx'], description: 'music (default) or sfx (sound effects)' },
+      min_seconds: { type: 'number', description: 'Shortest length wanted (e.g. the video length for music)' },
+      max_seconds: { type: 'number', description: 'Longest length wanted' },
+      no_credit: { type: 'boolean', description: 'Only CC0 / Public Domain (nothing to credit)' },
+      share_alike: {
+        type: 'boolean',
+        description: 'Also CC BY-SA (the video then has to be shared under BY-SA too — only if the operator agrees)',
+      },
     },
-    required: ['prompt', 'path'],
+    required: ['query'],
   },
   async run(args) {
-    const prompt = String(args.prompt ?? '').trim()
-    if (!prompt) return { ok: false, output: 'prompt is required' }
-    if (!loadElevenConfig().apiKey) {
+    const query = String(args.query ?? '').trim()
+    if (!query) return { ok: false, output: 'query is required' }
+    const licenses = args.no_credit ? ['cc0', 'pdm'] : [...SAFE, ...(args.share_alike ? ['by-sa'] : [])]
+    const q = new URLSearchParams({
+      q: query,
+      license: licenses.join(','),
+      category: args.kind === 'sfx' ? 'sound_effect' : 'music',
+      page_size: '20',
+      mature: 'false',
+    })
+    let data: { result_count?: number; results?: OpenverseAudio[] }
+    try {
+      const r = await fetch(`${OPENVERSE}?${q}`, { headers: UA, signal: AbortSignal.timeout(20_000) })
+      if (r.status === 429)
+        return {
+          ok: false,
+          output:
+            'Openverse is rate-limiting (too many searches) — wait a minute, or compose the music with score.mjs.',
+        }
+      if (!r.ok) return { ok: false, output: `Openverse search failed (HTTP ${r.status})` }
+      data = await r.json()
+    } catch (err) {
       return {
         ok: false,
-        output:
-          "ElevenLabs isn't set up, so you can't generate sound effects. Use the motion-video skill's offline kit (sounds.mjs kit) instead.",
+        output: `Openverse is not reachable: ${(err as Error)?.message ?? err}. Compose the music with score.mjs / use the offline kit instead.`,
       }
     }
-    try {
-      const abs = target(args.path, ['.mp3'])
-      const mp3 = await elevenSoundEffect(prompt, { seconds: Number(args.seconds) || undefined, loop: !!args.loop })
-      fs.writeFileSync(abs, mp3)
+    const min = Number(args.min_seconds) || 0
+    const max = Number(args.max_seconds) || Infinity
+    const hits = (data.results ?? []).filter((a) => {
+      const s = (a.duration ?? 0) / 1000
+      return licenses.includes(a.license) && (!a.duration || (s >= min && s <= max))
+    })
+    if (!hits.length)
       return {
         ok: true,
-        output: `Wrote ${displayPath(abs)} — about ${mp3Seconds(mp3.length)} s (ElevenLabs sound effect: "${prompt}").`,
+        output: `No ${args.kind === 'sfx' ? 'sound effects' : 'music'} found for "${query}" with those limits — try other words, or compose it (score.mjs).`,
       }
-    } catch (err) {
-      return fail(err)
+    const lines = hits.slice(0, 12).map((a, k) => {
+      const tags = (a.tags ?? [])
+        .map((t) => t.name)
+        .slice(0, 6)
+        .join(', ')
+      return `${k + 1}. id ${a.id} — "${a.title ?? 'Untitled'}" by ${a.creator ?? 'unknown'} · ${mmss(a.duration)} · ${licenseText(a)} · ${a.source ?? ''}${tags ? ` · ${tags}` : ''}`
+    })
+    return {
+      ok: true,
+      output: `${data.result_count ?? hits.length} found for "${query}" (showing ${lines.length}):\n${lines.join('\n')}\n\nsound_fetch {id, path} downloads one next to your video.`,
     }
   },
 }
 
-export const musicMake: ToolDef = {
-  name: 'music_make',
+export const soundFetch: ToolDef = {
+  name: 'sound_fetch',
   description:
-    'Compose a piece of music from a description with ElevenLabs Music to an .mp3, for a video soundtrack (e.g. "warm upbeat lo-fi, soft piano and light drums, 92 bpm, instrumental, no vocals"). ' +
-    'Say "instrumental, no vocals" unless the operator wants singing. Uses the operator\'s ElevenLabs music credits, so they approve each piece. ' +
-    "Without ElevenLabs, use the operator's own music file or the motion-video skill's offline beds (sounds.mjs bed).",
-  group: 'shell',
-  tier: 'confirm',
+    'Download a track or effect found with sound_search (by its id) to a file next to your video, plus a .credit.json beside it — the video renderer reads it and writes the credits for you. ' +
+    'You cannot listen: pick by title, tags, length and source; prefer tracks whose tags match the mood.',
+  group: 'browse',
+  tier: 'auto',
   parameters: {
     type: 'object',
     properties: {
-      prompt: {
+      id: { type: 'string', description: 'The id from sound_search' },
+      path: {
         type: 'string',
-        description: 'Genre, mood, instruments, tempo, structure (e.g. "builds up, big finish at the end")',
+        description:
+          'Where to save it, e.g. videos/launch/music.mp3 (.mp3, .ogg, .wav or .flac — the extension is corrected to the real format)',
       },
-      path: { type: 'string', description: 'The .mp3 file to write, e.g. videos/launch/music.mp3' },
-      seconds: { type: 'number', description: 'Length, 10–300 s: the video length (or a bit more)' },
     },
-    required: ['prompt', 'path', 'seconds'],
+    required: ['id', 'path'],
   },
   async run(args) {
-    const prompt = String(args.prompt ?? '').trim()
-    if (!prompt) return { ok: false, output: 'prompt is required' }
-    if (!loadElevenConfig().apiKey) {
-      return {
-        ok: false,
-        output:
-          "ElevenLabs isn't set up, so you can't compose music. Use the operator's own music file or the motion-video skill's offline beds (sounds.mjs bed).",
-      }
-    }
-    const seconds = Math.min(300, Math.max(10, Number(args.seconds) || 30))
+    const id = String(args.id ?? '').trim()
+    if (!/^[0-9a-f-]{8,}$/i.test(id)) return { ok: false, output: 'id must be an Openverse id from sound_search' }
+    let a: OpenverseAudio
     try {
-      const abs = target(args.path, ['.mp3'])
-      const mp3 = await elevenMusic(prompt, { seconds })
-      fs.writeFileSync(abs, mp3)
-      return {
-        ok: true,
-        output: `Wrote ${displayPath(abs)} — about ${mp3Seconds(mp3.length)} s (ElevenLabs music: "${prompt}").`,
-      }
+      const r = await fetch(`${OPENVERSE}${id}/`, { headers: UA, signal: AbortSignal.timeout(20_000) })
+      if (!r.ok) return { ok: false, output: `Openverse has no audio ${id} (HTTP ${r.status})` }
+      a = await r.json()
     } catch (err) {
       return fail(err)
+    }
+    if (![...SAFE, 'by-sa'].includes(a.license))
+      return {
+        ok: false,
+        output: `Not usable: "${a.title}" is ${a.license.toUpperCase()} (non-commercial or no-derivatives). Pick another.`,
+      }
+    if (!a.url) return { ok: false, output: 'Openverse lists no file for this one. Pick another.' }
+
+    let abs: string
+    try {
+      abs = target(args.path, ['.mp3', '.ogg', '.wav', '.flac', '.m4a'])
+    } catch (err) {
+      return fail(err)
+    }
+    const ext = a.filetype ? `.${a.filetype.toLowerCase().replace('mpeg', 'mp3').replace('mp32', 'mp3')}` : ''
+    if (['.mp3', '.ogg', '.wav', '.flac', '.m4a'].includes(ext) && path.extname(abs).toLowerCase() !== ext)
+      abs = abs.slice(0, -path.extname(abs).length) + ext
+
+    let bytes: Buffer
+    try {
+      const { res } = await publicFetch(a.url, {
+        headers: { 'User-Agent': UA['User-Agent'] },
+        signal: AbortSignal.timeout(120_000),
+      })
+      if (!res.ok) return { ok: false, output: `Download failed (HTTP ${res.status}) from ${a.source}. Pick another.` }
+      const len = Number(res.headers.get('content-length') || 0)
+      if (len > MAX_DOWNLOAD) return { ok: false, output: 'That file is larger than 40 MB. Pick a shorter one.' }
+      bytes = Buffer.from(await res.arrayBuffer())
+      if (bytes.length > MAX_DOWNLOAD)
+        return { ok: false, output: 'That file is larger than 40 MB. Pick a shorter one.' }
+      const type = res.headers.get('content-type') ?? ''
+      if (/text\/html|application\/json/.test(type))
+        return { ok: false, output: `${a.source} returned a web page instead of audio. Pick another.` }
+    } catch (err) {
+      return { ok: false, output: `Download failed: ${(err as Error)?.message ?? err}. Pick another.` }
+    }
+    fs.writeFileSync(abs, bytes)
+    const credit = {
+      title: a.title ?? null,
+      creator: a.creator ?? null,
+      license: licenseText(a),
+      licenseCode: a.license,
+      licenseUrl: a.license_url ?? null,
+      source: a.source ?? null,
+      page: a.foreign_landing_url ?? null,
+      openverseId: a.id,
+      creditRequired: a.license === 'by' || a.license === 'by-sa',
+      line: creditLine(a),
+    }
+    fs.writeFileSync(`${abs}.credit.json`, JSON.stringify(credit, null, 2))
+    const note = credit.creditRequired
+      ? `Credit is REQUIRED (${credit.license}): the renderer adds it to <video>-CREDITS.md; also put it in the description wherever the video is posted.`
+      : 'No credit required (public domain), but it is listed in the credits anyway.'
+    return {
+      ok: true,
+      output: `Saved ${displayPath(abs)} — ${mmss(a.duration)}, ${(bytes.length / 1024 / 1024).toFixed(1)} MB, "${a.title}" by ${a.creator} (${a.source}).\n${note}${a.license === 'by-sa' ? '\nBY-SA: the finished video must be shared under CC BY-SA as well — tell the operator.' : ''}`,
     }
   },
 }

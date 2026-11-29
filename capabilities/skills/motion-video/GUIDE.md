@@ -102,15 +102,16 @@ Sound is half the video. Choose by what the video is for:
 - Voice volume 1; everything else sits under it.
 
 **Music**
-- Match the energy and the tempo to the edit: ambient 60–80 bpm for calm explainers,
-  pulse 90–110 for product videos, uplift 115–128 for hype and promos.
-- Cuts feel right on the beat: at 120 bpm a beat is 0.5 s, a bar 2 s — put scene
-  changes on bar lines (multiples of the bar length).
-- Levels: without voice `data-volume` 0.7–0.9; with voice 0.4–0.6 and the automatic
-  duck (`data-duck` 0.3) handles the rest. Fade in 0.5–1 s, fade out 1.5–3 s at the end.
-- `data-loop` a bed that is shorter than the video; prefer one that's long enough.
-- For `music_make`, describe genre, mood, instruments, tempo, "instrumental, no
-  vocals", and the shape ("starts minimal, builds, big ending at 0:25").
+- Default: **compose it** with score.mjs (SCORE.md) — it fits the video exactly:
+  same length, sections on the scenes, a drop on the reveal, and `SCORE` times to
+  sync the visuals. A library track (`sound_search`) when a real recorded sound or a
+  specific genre is wanted; then trim/fade it (`data-trim`, `data-fade-out`).
+- Match the energy and the tempo to the edit: calm 70–90 bpm for explainers,
+  corporate 100–112 for product videos, hype 120–128 for promos, cinematic 80–95.
+- Cuts feel right on the beat: put scene changes on bar lines (`SCORE.bars`).
+- Levels: without voice `data-volume` 0.8–1; with voice 0.5–0.7 and the automatic
+  duck (`data-duck` 0.3) handles the rest. The renderer masters the whole mix to
+  -14 LUFS, so balance the tracks against each other, not to a loudness.
 
 **Sound effects**
 - Put them **on the motion**: a whoosh starts ~0.1 s before a fast move and peaks on it;
@@ -120,9 +121,9 @@ Sound is half the video. Choose by what the video is for:
 - A riser (2 s) ending exactly at a reveal + an impact on the reveal is the classic
   promo moment.
 
-**Check without hearing it:** the report lists every track's start–end;
-`sound.png` shows them against the frame times; warnings flag cut-off voice,
-overlapping voice lines and a mix that is too quiet.
+**Check without hearing it:** the report lists every track's start–end and the
+measured loudness; `sound.png` shows the tracks against the frame times and the
+mixed waveform; warnings flag cut-off voice, overlapping voice lines and silence.
 
 ## 6. Common mistakes
 

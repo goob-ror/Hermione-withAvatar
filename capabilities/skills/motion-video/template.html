@@ -103,7 +103,9 @@
 <!-- ---------- Sound: placed on the timeline, mixed into the video by the renderer ----------
      Uncomment what this video needs (paths are relative to this file). Record the voice first
      (voice_record), then set each scene's --in/--out around its line.
-<audio data-track="music" src="music.wav" data-volume="0.5" data-loop></audio>
+     music.wav = your composed score (node score.mjs music.json) or a library track (sound_fetch).
+<script src="music.times.js"></script>
+<audio data-track="music" src="music.wav" data-volume="0.8"></audio>
 <audio data-track="voice" src="vo-01.wav" data-start="0.5"></audio>
 <audio data-track="voice" src="vo-02.wav" data-start="3.8"></audio>
 <audio data-track="sfx" src="sfx/whoosh.wav" data-start="3.35" data-volume="0.6"></audio>
@@ -119,6 +121,14 @@
   const easeOutCubic = (x) => 1 - Math.pow(1 - x, 3)
   const easeInOutCubic = (x) => (x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2)
   const lerp = (a, b, x) => a + (b - a) * x
+  /** The music's timing (music.times.js from score.mjs) — empty when there is no score. */
+  const S = window.SCORE || { bpm: 0, beat: 0, bar: 0, bars: [], beats: [], kicks: [], snares: [], sections: [], drops: [], hits: [] }
+  /** 1 on each time in `times` (e.g. S.kicks), decaying to 0 — multiply a scale or glow by it. */
+  const pulse = (times, t, decay = 8) => {
+    let last = -1
+    for (const x of times) { if (x <= t + 1e-6) last = x; else break }
+    return last < 0 ? 0 : Math.exp(-(t - last) * decay)
+  }
   /** Seeded random numbers: the same video on every render. */
   let seed = 42
   const rand = () => ((seed = (seed * 16807) % 2147483647) - 1) / 2147483646

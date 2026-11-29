@@ -143,6 +143,7 @@ export type AgentEvent =
       duration: number | null
       bytes: number | null
       sound: boolean
+      credits: string[]
     }
   /** Hermione saved (or updated) a memory — the chat shows it with an Undo. */
   | { type: 'memory_saved'; id: string; text: string; created: boolean }

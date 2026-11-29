@@ -17,7 +17,7 @@ import { memoryForget, memorySave, notesRead, notesSearch } from './memory'
 import { updatePlan } from './plan'
 import { videoInspect, videoSearch } from './video'
 import { clipShow, clipUpload } from './clip'
-import { musicMake, soundEffect, voiceRecord } from './audio'
+import { soundFetch, soundSearch, voiceRecord } from './audio'
 import { delegate } from './delegate'
 import { capabilitiesList, capabilitySuggest, marketplaceSearch, skillPropose, skillRead, skillUse } from './skills'
 
@@ -63,8 +63,8 @@ export const TOOLS: ToolDef[] = [
   clipShow,
   clipUpload,
   voiceRecord,
-  soundEffect,
-  musicMake,
+  soundSearch,
+  soundFetch,
   delegate,
   skillUse,
   skillRead,

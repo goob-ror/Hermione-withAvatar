@@ -17,6 +17,8 @@ export interface MadeVideo {
   bytes: number | null
   /** The video has a sound track (voice, music or effects). */
   sound: boolean
+  /** Credit lines for open-license music/effects in it (CC BY needs them shown). */
+  credits: string[]
 }
 
 const finite = (v: unknown): number | null => (typeof v === 'number' && Number.isFinite(v) ? v : null)
@@ -46,5 +48,11 @@ export function detectVideo(output: string): MadeVideo | null {
     duration: finite(report.duration),
     bytes: finite(report.bytes),
     sound: !!report.audio?.codec,
+    credits: Array.isArray(report.credits)
+      ? report.credits
+          .map((c: { line?: unknown }) => String(c?.line ?? ''))
+          .filter(Boolean)
+          .slice(0, 20)
+      : [],
   }
 }

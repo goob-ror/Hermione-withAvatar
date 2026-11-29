@@ -1239,6 +1239,7 @@ export default function Page() {
               duration: event.duration,
               bytes: event.bytes,
               sound: event.sound,
+              credits: event.credits,
             },
           ]
           break

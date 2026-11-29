@@ -100,30 +100,84 @@ describe('motion-video sound', () => {
     for (const f of r.files) expect(wavInfo(f.file)).toMatchObject({ riff: 'RIFF', rate: 48000, channels: 2 })
   })
 
-  it('music beds come out in whole bars, close to the asked length', () => {
-    for (const style of ['ambient', 'pulse', 'uplift']) {
-      const file = path.join(dir, `bed-${style}.wav`)
-      const r = JSON.parse(
-        execFileSync(process.execPath, [sounds, 'bed', file, '--style', style, '--seconds', '8', '--bpm', '120'], {
-          encoding: 'utf8',
-        }),
-      )
-      expect(r.style).toBe(style)
-      expect(wavInfo(file).seconds).toBe(8) // 4 bars at 120 bpm
+  const scoreJs = path.join('capabilities', 'skills', 'motion-video', 'score.mjs')
+  const compose = (file: string, score: object) => {
+    writeFileSync(file, JSON.stringify(score))
+    return JSON.parse(execFileSync(process.execPath, [scoreJs, file], { encoding: 'utf8', timeout: 60_000 }))
+  }
+
+  it('composes a score to the exact length, with the timing the visuals sync to', () => {
+    const r = compose(path.join(dir, 'promo.json'), {
+      preset: 'hype',
+      bpm: 140,
+      length: 12,
+      end: 'stop',
+      sections: [
+        { name: 'intro', bars: 1, chords: 'Am', play: ['pad'] },
+        { name: 'build', bars: 1, chords: 'F', play: ['pad', 'hats'], build: true },
+        { name: 'drop', bars: 4, chords: 'Am F C G', play: ['pad', 'bass', 'arp', 'drums', 'lead'] },
+      ],
+      hits: [{ bar: 2, sound: 'impact' }],
+    })
+    expect(r.warnings).toEqual([])
+    expect(r.seconds).toBe(12)
+    // 6 bars in 10 s (12 s minus the 2 s ending) → 144 bpm, a bar every 1.667 s.
+    expect(r.bpm).toBe(144)
+    expect(wavInfo(r.music)).toMatchObject({ riff: 'RIFF', rate: 48000, channels: 2, seconds: 12 })
+    expect(r.drops).toEqual([3.333]) // the section after the build
+    const times = readFileSync(r.times, 'utf8')
+    expect(times).toMatch(/^\/\/.*\nwindow\.SCORE = \{/)
+    const SCORE = JSON.parse(times.slice(times.indexOf('{')))
+    expect(SCORE.bars.slice(0, 3)).toEqual([0, 1.667, 3.333])
+    expect(SCORE.kicks.length).toBeGreaterThanOrEqual(16) // four on the floor through the drop
+    expect(SCORE.sections.map((x: { name: string }) => x.name)).toEqual(['intro', 'build', 'drop'])
+    expect(SCORE.hits).toEqual([{ sound: 'impact', at: 3.333 }])
+  })
+
+  it('every preset renders, and mistakes in the score come back as warnings', () => {
+    for (const preset of ['calm', 'corporate', 'hype', 'cinematic', 'lofi']) {
+      const r = compose(path.join(dir, `${preset}.json`), { preset, sections: [{ bars: 2, chords: 'Cmaj7 Am7' }] })
+      expect(r.warnings).toEqual([])
+      expect(wavInfo(r.music).seconds).toBeGreaterThan(2)
     }
+    const bad = compose(path.join(dir, 'bad.json'), {
+      preset: 'disco',
+      sections: [{ bars: 2, chords: 'Cmaj7 Hm', play: ['pad', 'kazoo', 'lead'], melody: 'E5:1 X9:1' }],
+      hits: [{ at: 1, sound: 'airhorn' }],
+    })
+    expect(bad.warnings.join('\n')).toMatch(/unknown preset "disco"/)
+    expect(bad.warnings.join('\n')).toMatch(/unknown chord "Hm"/)
+    expect(bad.warnings.join('\n')).toMatch(/unknown instrument "kazoo"/)
+    expect(bad.warnings.join('\n')).toMatch(/melody note "X9"/)
+    expect(bad.warnings.join('\n')).toMatch(/unknown hit sound "airhorn"/)
+  })
+
+  it('reads chord symbols', async () => {
+    const { parseChord } = await import('../capabilities/skills/motion-video/score.mjs')
+    expect(parseChord('Am9')).toMatchObject({ root: 9, intervals: [0, 3, 7, 10, 14] })
+    expect(parseChord('F#m7b5')).toMatchObject({ root: 6, intervals: [0, 3, 6, 10] })
+    expect(parseChord('C/E')).toMatchObject({ root: 0, bass: 4 })
+    expect(parseChord('Bb')).toMatchObject({ root: 10 })
+    expect(parseChord('H7')).toBeNull()
   })
 
   it('mixes <audio> tracks into the MP4 and draws the sound timeline (needs a browser)', (ctx) => {
     execFileSync(process.execPath, [sounds, 'kit', path.join(dir, 'snd', 'sfx')])
-    execFileSync(process.execPath, [
-      sounds,
-      'bed',
-      path.join(dir, 'snd', 'music.wav'),
-      '--seconds',
-      '4',
-      '--bpm',
-      '120',
-    ])
+    compose(path.join(dir, 'snd', 'music.json'), {
+      preset: 'corporate',
+      bpm: 120,
+      end: 'fade',
+      sections: [{ bars: 2, chords: 'C G' }],
+    })
+    // An open-license file with its credit, as sound_fetch leaves it.
+    writeFileSync(
+      path.join(dir, 'snd', 'sfx', 'pop.wav.credit.json'),
+      JSON.stringify({
+        line: '"Pop" by Someone is licensed under CC BY 4.0.',
+        license: 'CC BY 4.0',
+        creditRequired: true,
+      }),
+    )
     const scene = path.join(dir, 'snd', 'with-sound.html')
     writeFileSync(
       scene,
@@ -151,12 +205,18 @@ describe('motion-video sound', () => {
     expect(r.audio.codec).toMatch(/mp4a|opus/)
     expect(r.audio.tracks.map((t: { kind: string }) => t.kind)).toEqual(['music', 'voice', 'sfx'])
     expect(r.audio.tracks[0]).toMatchObject({ start: 0, end: 3, loop: true })
-    expect(r.audio.peak).toBeLessThanOrEqual(1)
+    // Mastered: -14 LUFS (within a dB on this short, peaky mix), peaks under -1 dB.
+    expect(Math.abs(r.audio.loudness - -14)).toBeLessThanOrEqual(1)
+    expect(r.audio.peakDb).toBeLessThanOrEqual(-1)
+    expect(r.credits).toEqual([
+      expect.objectContaining({ line: '"Pop" by Someone is licensed under CC BY 4.0.', required: true }),
+    ])
+    expect(readFileSync(r.creditsFile, 'utf8')).toContain('CC BY 4.0')
     expect(existsSync(r.soundTimeline)).toBe(true)
     expect(r.warnings.filter((w: string) => !w.startsWith('no duration set'))).toEqual([])
     const mp4 = readFileSync(r.video).toString('latin1')
     expect(mp4).toContain('soun') // an audio track
-    expect(detectVideo(out)?.sound).toBe(true)
+    expect(detectVideo(out)).toMatchObject({ sound: true, credits: ['"Pop" by Someone is licensed under CC BY 4.0.'] })
   }, 150_000)
 })
 
@@ -171,6 +231,8 @@ describe('finished videos are announced to the chat', () => {
       height: 1080,
       fps: 30,
       duration: 12,
+      sound: false,
+      credits: [],
     })
     expect(DOCUMENT_TOOLS.has('shell_run')).toBe(true)
   })

@@ -55,10 +55,10 @@ export function describeTool(tool: string, args: Record<string, any> = {}, done 
     }
     case 'voice_record':
       return `${t('Recording', 'Recorded')} the voiceover ${quoted(args.text)}`
-    case 'sound_effect':
-      return `${t('Making', 'Made')} a sound effect: ${quoted(args.prompt)}`
-    case 'music_make':
-      return `${t('Composing', 'Composed')} music: ${quoted(args.prompt)}`
+    case 'sound_search':
+      return `${t('Searching', 'Searched')} open-license ${args.kind === 'sfx' ? 'sound effects' : 'music'} for ${quoted(args.query)}`
+    case 'sound_fetch':
+      return `${t('Downloading', 'Downloaded')} ${args.kind === 'sfx' ? 'a sound' : 'a track'} for the video`
     case 'web_fetch':
       return `${t('Reading', 'Read')} ${host(args.url)}`
     case 'site_inspect':
