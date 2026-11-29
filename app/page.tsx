@@ -34,6 +34,7 @@ import { MemoryBank } from '@/components/MemoryBank'
 import { ThinkingTrace, type TraceStep } from '@/components/ThinkingTrace'
 import { PlanCard, type PlanItem } from '@/components/PlanCard'
 import { ClipCard, type ClipData } from '@/components/ClipCard'
+import { DocumentCard, DocumentViewer, type DocInfo } from '@/components/DocumentCard'
 import { ChangesCard, type ChangesData } from '@/components/ChangesCard'
 import { Live2DAvatar } from '@/components/Live2DAvatar'
 import { initLive2DPreloader } from '@/lib/live2d/preloader'
@@ -136,6 +137,8 @@ interface Message {
   steps?: TraceStep[]
   /** AutoClip clips she showed (clip_show). */
   clips?: ClipData[]
+  /** Documents she made this turn (documents skill): cards, PDF in the preview panel. */
+  documents?: DocInfo[]
   /** Files she changed this turn (undoable). */
   changes?: ChangesData
   /** Her task checklist (update_plan). */
@@ -554,6 +557,8 @@ export default function Page() {
   /* ---------------------------------------------------------------- */
 
   const [previewUrl, setPreviewUrl] = useState('')
+  /** A document open in the preview panel (replaces the web preview until closed). */
+  const [previewDoc, setPreviewDoc] = useState<DocInfo | null>(null)
   const [previewTitle, setPreviewTitle] = useState('')
   const [previewKey, setPreviewKey] = useState(0)
   const [previewError, setPreviewError] = useState('')
@@ -1064,7 +1069,14 @@ export default function Page() {
     }
 
     // Preview events are side effects on the panel, not transcript content.
+    // A finished document: open its PDF in the preview panel (the card is added below).
+    if (event.type === 'document_ready') {
+      setPreviewDoc({ id: event.id, title: event.title, docx: event.docx, pdf: event.pdf, pages: event.pages, thumb: event.thumb })
+      setPreview(true)
+    }
+
     if (event.type === 'preview_ready') {
+      setPreviewDoc(null) // a web page takes the panel back
       setPreviewUrl(event.url)
       setPreviewTitle(event.title || event.url)
       setUrlInput(event.url)
@@ -1200,6 +1212,12 @@ export default function Page() {
           break
         case 'changes':
           msg.changes = { turn: event.turn, reverted: event.reverted, files: event.files }
+          break
+        case 'document_ready':
+          msg.documents = [
+            ...(msg.documents || []).filter((d) => d.docx !== event.docx),
+            { id: event.id, title: event.title, docx: event.docx, pdf: event.pdf, pages: event.pages, thumb: event.thumb },
+          ]
           break
         case 'clip_ready':
           msg.clips = [
@@ -1473,6 +1491,7 @@ export default function Page() {
   }
 
   const startNewSession = () => {
+    setPreviewDoc(null)
     setSessionId(`s_${Math.random().toString(36).slice(2)}_${Date.now().toString(36)}`)
     setMessages([])
     setChatUsage(EMPTY_USAGE)
@@ -1919,6 +1938,20 @@ export default function Page() {
                   {/* AutoClip clips she showed */}
                   {msg.clips?.map((c) => <ClipCard key={c.id} clip={c} />)}
 
+                  {/* Documents she made: card here, PDF in the preview panel */}
+                  {msg.documents?.map((d) => (
+                    <DocumentCard
+                      key={d.id}
+                      doc={d}
+                      sessionId={sessionId}
+                      active={previewDoc?.docx === d.docx}
+                      onPreview={(doc) => {
+                        setPreviewDoc(doc)
+                        setPreview(true)
+                      }}
+                    />
+                  ))}
+
                   {/* Files she changed this turn, with Undo */}
                   {msg.changes && (
                     <ChangesCard
@@ -2173,7 +2206,10 @@ export default function Page() {
               onPointerCancel={endResize}
               onDoubleClick={resetWidth}
             />
-            {liveAvailable ? (
+            {previewDoc ? (
+              /* A document she made: its PDF replaces the web preview until you go back. */
+              <DocumentViewer doc={previewDoc} sessionId={sessionId} onClose={() => setPreviewDoc(null)} />
+            ) : liveAvailable ? (
               /* A real Chrome tab you and Hermione share (falls back to the proxied preview below). */
               <LivePreview
                 sessionId={sessionId}

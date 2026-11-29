@@ -8,6 +8,7 @@ import { isNotChatCapableError, markUnusable } from './modelFilter'
 import { exhaustedMark, failoverKey, markExhausted, nextCandidate } from './failover'
 import { compactHistory } from './history'
 import { withImagePayloads } from './images'
+import { DOCUMENT_TOOLS, detectDocument } from './documents'
 import { projectInstructionsBlock } from './projectInstructions'
 import { routineAction } from '@/lib/permissions/routine'
 import { turnChanges, turnNumber } from './checkpoints'
@@ -468,7 +469,15 @@ async function executeCall(session: Session, call: ToolCall, native: boolean, em
   }
 
   emit({ type: 'tool_result', callId: call.callId, tool: call.tool, ok, output: clamp(output) })
+  announceDocument(call.tool, ok, output, emit)
   pushToolMessage(session, call, output, native, images)
+}
+
+/** A document the documents skill just built: card in the chat, PDF in the preview panel. */
+function announceDocument(tool: string, ok: boolean, output: string, emit: Emit) {
+  if (!ok || !DOCUMENT_TOOLS.has(tool)) return
+  const doc = detectDocument(output)
+  if (doc) emit({ type: 'document_ready', ...doc })
 }
 
 /**
@@ -647,6 +656,7 @@ async function executeQueue(
       )
       batch.forEach((c, k) => {
         emit({ type: 'tool_result', callId: c.callId, tool: c.tool, ok: results[k].ok, output: clamp(results[k].output) })
+        announceDocument(c.tool, results[k].ok, results[k].output, emit)
         pushToolMessage(session, c, results[k].output, native, results[k].images)
       })
       i = end

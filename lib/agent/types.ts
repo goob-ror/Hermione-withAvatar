@@ -128,6 +128,8 @@ export type AgentEvent =
   | { type: 'changes'; turn: number; reverted: boolean; files: { path: string; kind: 'created' | 'modified' | 'deleted'; added: number; removed: number; undoable: boolean }[] }
   /** A finished AutoClip clip to show (clip_show) — the chat shows a player. */
   | { type: 'clip_ready'; id: string; title: string; duration?: number; video: string; note?: string }
+  /** A document she made (documents skill): the chat shows a card and opens the PDF in the preview panel. */
+  | { type: 'document_ready'; id: string; title: string; docx: string; pdf: string | null; pages: number | null; thumb: string | null }
   /** Hermione saved (or updated) a memory — the chat shows it with an Undo. */
   | { type: 'memory_saved'; id: string; text: string; created: boolean }
   /** The operator pressed Stop; the run ended without an answer. */

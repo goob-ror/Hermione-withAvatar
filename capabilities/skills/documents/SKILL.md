@@ -5,7 +5,13 @@ description: Write and design Word documents (.docx) and PDFs — reports, propo
 
 # Documents (.docx → .pdf)
 
-You describe the document as JSON; a tested script builds it. Don't write python-docx or docx code yourself — the hard parts (page-number fields, headers/footers, the cover without them, the table of contents, table headers repeating across pages) are solved in the script.
+> **The one rule:** every document — even a one-page memo — is built by
+> `node {{SKILL_DIR}}/make-document.mjs <spec.json>`. Never write your own docx/PDF
+> script (no `docx`, `python-docx`, `pdfkit`, HTML-to-PDF…), and never install a
+> converter (`docx-pdf`, LibreOffice, Pandoc). Only this script's output shows up for
+> the operator as a document card with a live PDF preview; anything else is invisible.
+
+You describe the document as JSON; the tested script builds it. The hard parts (page-number fields, headers/footers, the cover without them, the table of contents, table headers repeating across pages) are solved in the script.
 
 ## Steps
 
@@ -31,5 +37,6 @@ You describe the document as JSON; a tested script builds it. Don't write python
 - Letters and one-pagers: no cover, no contents, `"footer": false` or a simple one.
 
 ## If something fails
-- "PDF/preview step failed … Microsoft Word": the .docx is still good. Tell the operator; on a PC without Word, LibreOffice can convert it (`soffice --headless --convert-to pdf file.docx`).
+- "PDF/preview step failed … Microsoft Word": the .docx is still good and still shows as a card. Tell the operator the PDF needs Microsoft Word; don't try other converters or install anything.
+- The script errors on your spec: read the message, fix the JSON (`fs_edit`), run it again. Don't switch to writing code.
 - A block type it doesn't know is skipped and listed in `warnings` — check SPEC.md for the right name.

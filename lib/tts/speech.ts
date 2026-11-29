@@ -1,4 +1,4 @@
-import { cleanForSpeech } from './audio'
+import { cleanForSpeech, pcmToWav } from './audio'
 import { addressAsSir, expressionsEnabled, expressive, sanitizeTags, stripTags, upbeat } from './expression'
 import { voxHealth, voxInstalled, voxSpeak, voxStream, type VoxHealth } from './voxcpm'
 import { elevenStream, loadElevenConfig, wantsEleven, type LineKind } from './elevenlabs'
@@ -85,6 +85,15 @@ export function prepareLine(text: string, opts: SpeakOpts = {}): { line: string;
 export async function speak(text: string, opts: SpeakOpts = {}): Promise<Speech> {
   const waitMs = opts.purpose === 'clip' ? CLIP_WAIT_MS : LIVE_WAIT_MS
   const { line, lang, style } = prepareLine(text, opts)
+  // ElevenLabs for the kinds of line its settings cover (greetings included when
+  // it is her only voice), as a WAV; clips keep her local voice.
+  if (opts.purpose !== 'clip') {
+    const cloud = await elevenStream(line, { kind: opts.kind ?? (opts.greeting ? 'greeting' : undefined), lang, signal: opts.signal, localVoice: voxInstalled() })
+    if (cloud) {
+      const pcm = Buffer.from(await new Response(cloud.body).arrayBuffer())
+      if (pcm.length) return { wav: pcmToWav(pcm, cloud.sampleRate), engine: 'elevenlabs' }
+    }
+  }
   if (!voxInstalled()) throw new Error('no voice is available (VoxCPM2 is not installed in tools/voxcpm)')
   const wav = await voxSpeak(line, { waitMs, signal: opts.signal, lang, style })
   if (!wav) throw new Error(why(await voxHealth()))

@@ -3,7 +3,8 @@ import fs from 'fs'
 import path from 'path'
 import { voiceHome } from '@/lib/appPaths'
 import { configDir } from '@/lib/agent/providers'
-import { voxHealth } from './voxcpm'
+import { voxHealth, voxInstalled } from './voxcpm'
+import { loadElevenConfig, wantsEleven } from './elevenlabs'
 import { speak } from './speech'
 import { voiceLine, voiceModel } from './voiceAgent'
 
@@ -61,11 +62,25 @@ function voiceRefStamp(): string {
   }
 }
 
-/** The voice the clips are made with; a change resets the cache. */
+/** ElevenLabs speaks the greetings when it is her voice (local voice off) and set up. */
+function elevenGreets(): boolean {
+  return !voxInstalled() && wantsEleven(loadElevenConfig(), 'greeting', false)
+}
+
+/**
+ * The voice the clips are made with; a change resets the cache (so switching
+ * between her local voice and ElevenLabs, or to another ElevenLabs voice,
+ * records them again).
+ */
 // v3: written by the voice subagent (lib/tts/voiceAgent.ts); a new voice model regenerates them.
 const VOICE_ID = () => {
   const m = voiceModel()
-  return `voxcpm-v4-${voiceRefStamp()}-${m ? m.model : 'rules'}`
+  const writer = m ? m.model : 'rules'
+  if (elevenGreets()) {
+    const cfg = loadElevenConfig()
+    return `elevenlabs-v1-${cfg.voiceId}-${cfg.model}-${writer}`
+  }
+  return `voxcpm-v4-${voiceRefStamp()}-${writer}`
 }
 
 const slug = (s: string) =>
@@ -117,14 +132,14 @@ export async function generateGreeting(mode: GreetingMode, name: string): Promis
   if (generating.has(dir)) return null
   generating.add(dir)
   try {
-    if ((await voxHealth()).state !== 'ready') return null
+    if (!elevenGreets() && (await voxHealth()).state !== 'ready') return null
     const idx = readIndex(dir, fingerprint(name))
     if (idx.entries.length >= MAX_GREETINGS) return null
     const text = nextLine(mode, name, idx.entries.map((e) => e.text))
     if (!text) return null
     // The voice subagent makes it sound bright and in-persona (rules if it can't).
     const spoken = await voiceLine(text, 'greeting')
-    const wav = await speak(spoken.text, { lang: 'en', greeting: true }).then((s) => s.wav).catch(() => null)
+    const wav = await speak(spoken.text, { lang: 'en', greeting: true, kind: 'greeting' }).then((s) => s.wav).catch(() => null)
     if (!wav) return null
     const entry: Entry = { file: `greeting-${Date.now()}.wav`, text, createdAt: Date.now() }
     fs.mkdirSync(dir, { recursive: true })

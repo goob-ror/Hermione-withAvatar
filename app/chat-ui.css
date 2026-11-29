@@ -1109,3 +1109,25 @@
 .vs-hint { color: #7d7680; font-size: 11px; }
 .vs-error { margin-top: 8px; padding: 5px 8px; border-radius: 7px; border: 1px solid #5a3330; background: #1d1312; color: #f2b8ae; }
 .vs-fine { margin: 10px 0 0; color: #6f6973; font-size: 10.5px; }
+
+/* Documents she made (components/DocumentCard.tsx) */
+.doc-card { display: flex; gap: 12px; margin-top: 10px; max-width: 520px; padding: 10px; border: 1px solid #2e2a33; border-radius: 10px; background: #141316; }
+.doc-card.is-active { border-color: #6b5a3a; background: #1a1712; }
+.doc-thumb { flex: none; display: grid; place-items: center; width: 76px; height: 104px; border-radius: 4px; overflow: hidden; background: #fff; border: 1px solid #3a3540; color: #8e8791; }
+.doc-thumb img { width: 100%; height: 100%; object-fit: cover; object-position: top; }
+.doc-thumb:hover { border-color: #c5a871; }
+.doc-body { min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.doc-title { color: #f4eee5; font-size: 13.5px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.doc-meta { color: #8e8791; font-size: 11.5px; }
+.doc-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: auto; }
+.doc-actions button, .doc-actions a { display: inline-flex; align-items: center; gap: 4px; padding: 4px 9px; border-radius: 6px; border: 1px solid #2e2a33; color: #d7d2cf; font-size: 11.5px; text-decoration: none; }
+.doc-actions button:hover, .doc-actions a:hover { background: #211e25; color: #fff; border-color: #5a4630; }
+.doc-viewer { display: flex; flex-direction: column; flex: 1; min-height: 0; }
+.doc-viewer-bar { display: flex; align-items: center; gap: 8px; padding: 8px 10px; border-bottom: 1px solid #222026; color: #d7d2cf; font-size: 12px; }
+.doc-viewer-bar button, .doc-viewer-bar a { display: inline-flex; align-items: center; gap: 4px; padding: 3px 7px; border-radius: 6px; color: #b8b1bb; text-decoration: none; font-size: 11.5px; }
+.doc-viewer-bar button:hover, .doc-viewer-bar a:hover { background: #211e25; color: #fff; }
+.doc-viewer-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #f4eee5; }
+.doc-viewer-pages { color: #8e8791; }
+.doc-frame { flex: 1; width: 100%; min-height: 0; border: 0; background: #525659; }
+.doc-nopdf { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; padding: 24px; text-align: center; color: #9d96a0; font-size: 12.5px; }
+.doc-nopdf a { display: inline-flex; align-items: center; gap: 5px; color: #e7c78d; }
