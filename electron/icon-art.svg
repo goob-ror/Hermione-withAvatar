@@ -1,0 +1,128 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <!-- Hermione app icon: an original anime-style girl (plum bob, gold eyes, star hairpin)
+       in her dark-and-gold theme. Drawn by hand as vectors; rasterised by scripts/make-icon.mjs. -->
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#2b2333"/>
+      <stop offset="1" stop-color="#110e15"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="0.5" cy="0.42" r="0.55">
+      <stop offset="0" stop-color="#e7c78d" stop-opacity="0.28"/>
+      <stop offset="1" stop-color="#e7c78d" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="rim" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#f3dca6"/>
+      <stop offset="0.5" stop-color="#b98a45"/>
+      <stop offset="1" stop-color="#f0d08e"/>
+    </linearGradient>
+    <linearGradient id="hair" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#5a3a6e"/>
+      <stop offset="0.55" stop-color="#3a2449"/>
+      <stop offset="1" stop-color="#24162e"/>
+    </linearGradient>
+    <linearGradient id="hairShine" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#b48ccc" stop-opacity="0"/>
+      <stop offset="0.5" stop-color="#c9a6de" stop-opacity="0.75"/>
+      <stop offset="1" stop-color="#b48ccc" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="skin" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#fde9dc"/>
+      <stop offset="1" stop-color="#f6d3c0"/>
+    </linearGradient>
+    <linearGradient id="iris" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#5b3412"/>
+      <stop offset="0.45" stop-color="#c8862e"/>
+      <stop offset="1" stop-color="#f6d27a"/>
+    </linearGradient>
+    <linearGradient id="coat" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#2c3557"/>
+      <stop offset="1" stop-color="#171c33"/>
+    </linearGradient>
+    <clipPath id="badge">
+      <rect x="20" y="20" width="472" height="472" rx="112"/>
+    </clipPath>
+  </defs>
+
+  <!-- Badge -->
+  <rect x="20" y="20" width="472" height="472" rx="112" fill="url(#bg)"/>
+  <g clip-path="url(#badge)">
+    <rect x="20" y="20" width="472" height="472" fill="url(#glow)"/>
+    <!-- a few soft sparkles in the background -->
+    <g fill="#e7c78d" opacity="0.55">
+      <path d="M92 118 l5 13 13 5 -13 5 -5 13 -5 -13 -13 -5 13 -5z"/>
+      <path d="M418 92 l4 10 10 4 -10 4 -4 10 -4 -10 -10 -4 10 -4z"/>
+      <path d="M432 236 l3 8 8 3 -8 3 -3 8 -3 -8 -8 -3 8 -3z"/>
+    </g>
+
+    <!-- Hair, back layer (the bob behind the face) -->
+    <path d="M124 250 C116 150 180 86 258 86 C340 86 400 150 392 252 C390 300 398 352 412 392
+             C380 404 350 398 330 384 L330 300 L186 300 L186 384 C164 400 132 404 100 392
+             C114 352 124 300 124 250 Z" fill="url(#hair)"/>
+
+    <!-- Shoulders / jacket -->
+    <path d="M86 512 C92 432 150 396 206 386 L306 386 C362 396 420 432 426 512 Z" fill="url(#coat)"/>
+    <!-- collar -->
+    <path d="M206 386 L256 446 L306 386 L330 398 L256 476 L182 398 Z" fill="#eef0f6"/>
+    <!-- gold ribbon -->
+    <path d="M256 446 L226 430 L230 466 Z M256 446 L286 430 L282 466 Z" fill="#d8ad62"/>
+    <circle cx="256" cy="447" r="9" fill="#f0cf8c"/>
+
+    <!-- Neck -->
+    <path d="M226 330 L286 330 L290 392 C272 404 240 404 222 392 Z" fill="#f2c9b3"/>
+    <path d="M226 352 C246 366 266 366 286 352 L286 336 L226 336 Z" fill="#e3b29b" opacity="0.7"/>
+
+    <!-- Face -->
+    <path d="M158 214 C158 150 202 116 256 116 C310 116 354 150 354 214 C354 286 312 350 256 356
+             C200 350 158 286 158 214 Z" fill="url(#skin)"/>
+    <!-- ears hidden by hair; cheeks -->
+    <ellipse cx="196" cy="286" rx="22" ry="11" fill="#f39a9a" opacity="0.45"/>
+    <ellipse cx="316" cy="286" rx="22" ry="11" fill="#f39a9a" opacity="0.45"/>
+
+    <!-- Eyes -->
+    <g>
+      <!-- left eye -->
+      <path d="M186 238 C192 214 230 208 240 232 L240 270 C232 286 196 286 188 270 Z" fill="#ffffff"/>
+      <ellipse cx="214" cy="252" rx="22" ry="28" fill="url(#iris)"/>
+      <ellipse cx="214" cy="256" rx="10" ry="14" fill="#3a1d08"/>
+      <ellipse cx="206" cy="240" rx="8" ry="10" fill="#ffffff"/>
+      <circle cx="223" cy="266" r="4" fill="#fff4d6"/>
+      <path d="M184 236 C194 212 232 208 240 228" stroke="#2a1a33" stroke-width="7" fill="none" stroke-linecap="round"/>
+      <path d="M184 240 L170 232" stroke="#2a1a33" stroke-width="6" stroke-linecap="round"/>
+      <!-- right eye -->
+      <path d="M326 238 C320 214 282 208 272 232 L272 270 C280 286 316 286 324 270 Z" fill="#ffffff"/>
+      <ellipse cx="298" cy="252" rx="22" ry="28" fill="url(#iris)"/>
+      <ellipse cx="298" cy="256" rx="10" ry="14" fill="#3a1d08"/>
+      <ellipse cx="290" cy="240" rx="8" ry="10" fill="#ffffff"/>
+      <circle cx="307" cy="266" r="4" fill="#fff4d6"/>
+      <path d="M328 236 C318 212 280 208 272 228" stroke="#2a1a33" stroke-width="7" fill="none" stroke-linecap="round"/>
+      <path d="M328 240 L342 232" stroke="#2a1a33" stroke-width="6" stroke-linecap="round"/>
+      <!-- brows -->
+      <path d="M192 206 C204 198 222 198 234 204" stroke="#3a2449" stroke-width="5" fill="none" stroke-linecap="round"/>
+      <path d="M320 206 C308 198 290 198 278 204" stroke="#3a2449" stroke-width="5" fill="none" stroke-linecap="round"/>
+    </g>
+
+    <!-- Nose and a small confident smile -->
+    <path d="M256 284 L252 296 L258 297" stroke="#d99c86" stroke-width="3" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M240 316 C250 324 264 324 274 314" stroke="#b3564f" stroke-width="5" fill="none" stroke-linecap="round"/>
+
+    <!-- Fringe (front hair) -->
+    <path d="M150 226 C146 152 196 98 260 98 C324 98 372 150 364 230
+             C352 206 340 190 326 178 C330 196 330 210 322 222 C306 194 290 176 270 164
+             C272 186 266 202 254 214 C248 190 236 172 216 160 C214 184 204 202 186 212
+             C190 190 188 176 180 166 C164 182 154 202 150 226 Z" fill="url(#hair)"/>
+    <!-- side locks framing the face -->
+    <path d="M160 214 C150 260 150 318 168 362 C176 330 180 290 178 246 Z" fill="url(#hair)"/>
+    <path d="M352 214 C362 260 362 318 344 362 C336 330 332 290 334 246 Z" fill="url(#hair)"/>
+    <!-- hair shine -->
+    <path d="M190 128 C226 112 290 112 326 130 C300 124 230 124 196 138 Z" fill="url(#hairShine)"/>
+
+    <!-- Gold star hairpin -->
+    <g transform="translate(332 152) rotate(14)">
+      <path d="M0 -26 L7.6 -8 L27 -8 L11.4 4 L17 23 L0 12 L-17 23 L-11.4 4 L-27 -8 L-7.6 -8 Z" fill="#f2cf86" stroke="#9c6f2e" stroke-width="3" stroke-linejoin="round"/>
+      <circle cx="0" cy="0" r="5" fill="#fff4d6"/>
+    </g>
+  </g>
+
+  <!-- Gold rim -->
+  <rect x="26" y="26" width="460" height="460" rx="106" fill="none" stroke="url(#rim)" stroke-width="12"/>
+</svg>

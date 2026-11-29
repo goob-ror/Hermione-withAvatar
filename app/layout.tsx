@@ -7,21 +7,9 @@ export const metadata: Metadata = {
   title: 'Hermione — AI agent',
   description: 'A calm, legible command center for a local AI agent.',
   generator: 'v0.app',
+  // Hermione's own icon (scripts/make-icon.mjs from electron/icon-art.svg).
   icons: {
-    icon: [
-      {
-        url: '/icon-light-32x32.png',
-        media: '(prefers-color-scheme: light)',
-      },
-      {
-        url: '/icon-dark-32x32.png',
-        media: '(prefers-color-scheme: dark)',
-      },
-      {
-        url: '/icon.svg',
-        type: 'image/svg+xml',
-      },
-    ],
+    icon: [{ url: '/hermione.ico', sizes: '16x16 32x32 48x48 256x256' }],
     apple: '/apple-icon.png',
   },
 }
