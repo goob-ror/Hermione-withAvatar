@@ -86,10 +86,10 @@ Built on **Next.js 16 + React 19 + TypeScript**, integrating with Google Workspa
 
 ### 🎨 User Interface
 - **Live2D Avatar**: Interactive companion with personality (see SOUL.md)
-- **Context Search Modal**: Unified search UI with source filtering
-- **Memory Dashboard**: View user profile and agent learnings
-- **Integrations Panel**: Configure all services from one place
-- **Deployment Status**: Real-time deployment health monitoring
+- **One model picker** in the top bar: every provider's models, searchable, with context sizes
+- **Chat input**: paste or drop pictures (vision models), long pastes as `pasted[n].txt` chips, 🎤 push-to-talk
+- **Context meter** beside Send, with a *New chat* button when the context fills up
+- **Memory Bank** and **Capabilities** pages; voice settings (⚙ next to Voice)
 
 ---
 
@@ -261,10 +261,15 @@ lib/
 └── dev/            # Document gen + deployment
 
 components/
-├── ContextSearch.tsx      # Unified search
-├── MemoryDashboard.tsx    # Memory viewer
-├── IntegrationsPanel.tsx  # Settings
-└── DeploymentStatus.tsx   # Deployment monitor
+├── ModelPicker.tsx          # Top-bar model picker
+├── ComposerAttachments.tsx  # Pictures, pasted files, copyable blocks
+├── VoiceInput.tsx           # Push-to-talk, interrupt toggle
+├── VoiceSettings.tsx        # ElevenLabs settings
+├── MemoryBank.tsx           # Memories, notes, lessons
+└── Capabilities.tsx         # Skills, connectors, plugins
+
+capabilities/skills/         # Built-in skills (documents, code review, research…)
+electron/                    # Desktop app (main process, splash, icon)
 
 app/api/
 ├── context/        # Search + restoration

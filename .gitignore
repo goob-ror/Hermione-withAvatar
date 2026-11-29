@@ -57,7 +57,7 @@ tsconfig.tsbuildinfo
 *.wav
 *.flac
 voices/
-models/
+/models/
 
 # ── Logs, dumps, local databases ───────────────────────────────────────────
 *.log
