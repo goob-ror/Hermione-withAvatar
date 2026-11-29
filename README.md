@@ -95,65 +95,129 @@ Built on **Next.js 16 + React 19 + TypeScript**, integrating with Google Workspa
 
 ## 🚀 Quick Start
 
-### Prerequisites
-- Node.js 20+ (pnpm via `corepack`, bundled with Node)
+### Choose a setup
+
+Hermione is the same app either way. What differs is **where her voice comes from**:
+
+| | **Setup A: local voice (VoxCPM2)** | **Setup B: ElevenLabs (no local voice)** |
+|---|---|---|
+| Best for | A PC with an NVIDIA GPU, 8 GB+ VRAM | Any PC (no GPU), or a light, fast install |
+| Voice | VoxCPM2 on your GPU: private, free, unlimited | ElevenLabs in the cloud: very natural, needs an account |
+| Download | ≈ 10 GB once (Python env + models) | Nothing extra |
+| Cost | Free | Free plan ≈ 10,000 characters a month, then a paid plan |
+| Push-to-talk 🎤 | ✅ Whisper, on your PC | ❌ needs Setup A |
+| Privacy | Nothing leaves your PC | What she says aloud is sent to ElevenLabs |
+
+**Both:** add an ElevenLabs key to Setup A. ElevenLabs then speaks her summaries and VoxCPM2 everything else, and
+VoxCPM2 takes over completely when the month's characters run low.
+
+### 1. Install Hermione (both setups)
+
+Prerequisites:
+- Node.js 20+ (pnpm comes with it via `corepack`)
 - At least one model source: [Ollama](https://ollama.com) or an API key (free tiers: Groq, OpenRouter, Mistral, Gemini)
 - Optional: Google Chrome, for searching through a Chrome profile
-
-### Installation
 
 ```bash
 git clone <your-repo-url>
 cd Hermione-withAvatar
 corepack pnpm install
 cp .env.example .env
-corepack pnpm dev
 ```
 
 Every setting is documented in [`.env.example`](./.env.example).
 
-Open [http://localhost:3000](http://localhost:3000)
+### 2A. Voice with VoxCPM2 (local)
+
+Needs Windows, an NVIDIA GPU with 8 GB+ VRAM, and [Python 3.12](https://www.python.org/downloads/) (tick "Add to PATH").
+
+```bash
+corepack pnpm setup:voice                  # PyTorch (CUDA 12.8), VoxCPM2, Whisper small — ≈10 GB
+corepack pnpm setup:voice -- -NoWhisper    # without push-to-talk (≈1 GB less)
+corepack pnpm setup:voice -- -DryRun       # show the steps, download nothing
+```
+
+It creates `tools/voxcpm/.venv`, downloads the models into `tools/voxcpm/hf`, and checks the GPU. It's safe to run
+again: finished steps are skipped. Versions are pinned to the ones Hermione is tested with.
+
+**How it runs**
+- Her voice starts with the app and loads in the background: 1–3 minutes the very first time (she designs her voice
+  once and compiles for your GPU), then about 45–60 seconds.
+- **Her voice:** `tools/voxcpm/voice/reference-<lang>.wav` (+ `.txt` transcript) is the voice she clones for English
+  and Indonesian. Replace it with 10–20 s of clean speech and its exact transcript to change her voice. Cloning
+  quality depends mostly on this clip.
+
+**Tuning (8 GB GPUs)**
+- On an RTX 4060 Laptop she speaks at about 0.85× real time: the GPU is the limit, so playback buffers about 1–2 s
+  first. That buffer is learned from your machine.
+- Push-to-talk recognition runs on the GPU when ≥ 900 MB of VRAM is free (0.3–1 s per sentence), otherwise on the CPU
+  (about 4 s). Force one with `HERMIONE_ASR_DEVICE=cpu|cuda`.
+- Free the GPU when she's idle: `HERMIONE_VOXCPM_IDLE_MIN=10` unloads the voice after 10 unused minutes. The desktop
+  app also unloads it after 15 minutes in the tray, and while a game runs (see below).
+- Turn the local voice off without uninstalling it: `HERMIONE_VOXCPM=off`.
+
+### 2B. Voice with ElevenLabs (no GPU)
+
+Skip `setup:voice` entirely. Then:
+
+1. Create an account at [elevenlabs.io](https://elevenlabs.io) and copy an API key (Profile → API keys).
+2. Start Hermione (step 3), click **⚙** next to **Voice** in the bottom bar, and paste the key. Or set
+   `ELEVENLABS_API_KEY` in `.env`.
+3. Pick a voice (▶ plays ElevenLabs' free sample).
+4. **Use ElevenLabs for:** with no local voice she speaks her summaries, questions, greetings and Read aloud; thinking
+   lines stay silent so the month lasts. Choose **Everything** to hear the thinking lines too.
+
+**Making the free characters last**
+- **Model:** *Flash v2.5* (the default) is the fastest and costs half a credit per character. *Multilingual v2* sounds
+  richest.
+- **Caching:** a line she has said before plays from disk and costs nothing.
+- **Usage:** the ⚙ panel shows this month's usage and the reset date. Below 300 characters left she stops using
+  ElevenLabs until the reset, and uses the browser's voice if there's no local one.
+- **Terms:** one account. ElevenLabs' terms don't allow multiple free accounts. On the free plan their audio is for
+  non-commercial use, with attribution.
+
+### 3. Run it
+
+```bash
+corepack pnpm dev                # in the browser: http://localhost:3000
+corepack pnpm desktop            # as a desktop app (Windows), from this folder
+corepack pnpm desktop:installer  # build a self-contained installer: dist-desktop/Hermione Setup <version>.exe
+```
 
 ### Desktop app (Windows)
 
-```bash
-corepack pnpm desktop            # run the desktop app from this folder
-corepack pnpm desktop:pack       # build dist-desktop/win-unpacked/Hermione.exe
-corepack pnpm desktop:installer  # also build dist-desktop/Hermione Setup <version>.exe
-```
+`pnpm desktop` runs her production server from this folder and rebuilds by itself when the source is newer than the
+last build. A desktop shortcut can point at `node_modules\electron\dist\electron.exe "<this folder>"`.
 
-The packaged app is **self-contained**: it carries her server (≈500 MB) and runs it with its own Node.
-
-- Data: `%APPDATA%\Hermione\data`. On first launch it is copied once from this project's `.hermione`
-  (chats, providers, memories, permissions, capabilities — browser profiles are recreated, not copied);
-  the project folder is never changed. Her default workspace is `Documents\Hermione`.
-- Voice: `%LOCALAPPDATA%\Hermione\voice` if set up there, else this project's `tools/voxcpm` is reused
-  (`HERMIONE_VOICE_HOME` to choose). Without either she runs without her own voice.
-- Packaging copies only a whitelist out of Next's standalone build (which traces the whole project,
-  `.env` and API keys included), completes the packages from the pnpm store, and refuses to package
-  if any of your secret values appears in the bundle.
-
-`pnpm desktop` (from the project) still runs `next start` here and rebuilds when the source is newer.
-
-- Closing the window keeps her in the tray so the voice model stays loaded; tray → **Quit** stops everything.
-- **Ctrl+Alt+H** shows / hides her from anywhere.
-- The server and the voice service stop on their own if the app crashes — the GPU memory is always freed.
-- Logs: `%APPDATA%\Hermione\logs\server.log` (tray → Open logs folder). Port 3210 by default (`HERMIONE_PORT`).
+- Closing the window keeps her in the tray so the voice stays loaded; tray → **Quit** stops everything.
+- **Ctrl+Alt+H** shows or hides her, and **Ctrl+Alt+Space** starts push-to-talk, from anywhere.
+- The server and the voice service stop on their own if the app crashes, so GPU memory is always freed.
 - Only the app's own window can use her server: a fresh access token every launch (tray → Open in browser passes it on).
+- Logs: `%APPDATA%\Hermione\logs\server.log` (tray → Open logs folder). Port 3210 by default (`HERMIONE_PORT`).
 
-**Talking to her**
-- 🎤 in the input bar, or **Ctrl+Alt+Space** from anywhere: talk, and it stops when you go quiet. Speech is
-  written down locally by Whisper small (on the CPU, no VRAM); the text lands in the input box for you to check
-  and send. Needs `openai/whisper-small` in `tools/voxcpm/hf` (≈970 MB, one-time download).
-- **Interrupt** (next to Voice, off by default): while she speaks the microphone listens (echo-cancelled) and she
+**The installer** (`pnpm desktop:installer`) is **self-contained**: it carries her server (≈500 MB) and runs it with
+its own Node, with no project folder or Node install needed.
+- **Data:** `%APPDATA%\Hermione\data`. On first launch it is copied once from this project's `.hermione` (chats,
+  providers, memories, permissions, capabilities). Browser profiles are recreated rather than copied. The project
+  folder is never changed. Her default workspace is `Documents\Hermione`.
+- **Voice:** `%LOCALAPPDATA%\Hermione\voice` if set up there, otherwise this project's `tools/voxcpm` is reused
+  (`HERMIONE_VOICE_HOME` to choose), otherwise ElevenLabs (Setup B).
+- **Safety:** packaging copies only a whitelist out of Next's standalone build, which traces the whole project
+  including `.env` and API keys. It then completes the packages from the pnpm store, and refuses to package if any of
+  your secret values appears in the bundle.
+
+**Talking to her** (Setup A)
+- 🎤 in the input bar, or **Ctrl+Alt+Space**: talk, and it stops when you go quiet. Whisper writes it down locally, and
+  the text lands in the input box for you to check and send. It's never sent automatically.
+- **Interrupt** (next to Voice, off by default): while she speaks the microphone listens (echo-cancelled), and she
   stops when you start talking.
 
 **GPU**
 - The app's window draws on the integrated GPU so the RTX stays free for her voice (`HERMIONE_GPU=high` to undo).
-- Hidden in the tray for 15 minutes → the voice model unloads, and starts reloading the moment you open her
+- Hidden in the tray for 15 minutes → the voice unloads, and starts reloading the moment you open her
   (`HERMIONE_UNLOAD_HIDDEN_MIN`, 0 = never).
-- A game or other fullscreen app for 20 s → the voice pauses and stays unloaded until it closes
-  (`HERMIONE_GAME_PAUSE=off` to disable).
+- A game in exclusive fullscreen, or any fullscreen app while VRAM is short (< 600 MB free), for 20 s → the voice
+  pauses and stays unloaded until it closes. A fullscreen video doesn't count. `HERMIONE_GAME_PAUSE=off` disables it.
 
 ---
 
@@ -174,9 +238,10 @@ GITHUB_OWNER=your_username
 
 ### First Run Setup
 
-1. **Startup Modal**: Configure AI provider and TTS
-2. **Integrations**: Set up Google, Telegram, GitHub
-3. **Agent Name**: Customize personality
+1. **Startup Modal**: Configure the AI provider
+2. **Voice**: Setup A (`pnpm setup:voice`) or Setup B (ElevenLabs key in ⚙ next to Voice)
+3. **Integrations**: Set up Google, Telegram, GitHub
+4. **Agent Name**: Customize personality
 
 ---
 

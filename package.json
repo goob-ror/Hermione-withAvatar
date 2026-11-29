@@ -21,7 +21,8 @@
     "bench": "node bench/run.mjs",
     "desktop": "electron .",
     "desktop:pack": "node scripts/desktop-pack.mjs",
-    "desktop:installer": "node scripts/desktop-pack.mjs --installer"
+    "desktop:installer": "node scripts/desktop-pack.mjs --installer",
+    "setup:voice": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/setup-voice.ps1"
   },
   "dependencies": {
     "@base-ui/react": "^1.5.0",

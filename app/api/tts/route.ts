@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { z } from 'zod'
 import { parseBody } from '@/lib/http/validate'
-import { speak, speechStatus } from '@/lib/tts/speech'
+import { engineLabel, speak, speechStatus } from '@/lib/tts/speech'
 
 /**
  * GET /api/tts  — is Hermione's voice (VoxCPM2) loaded? Calling it
@@ -17,7 +17,7 @@ export async function GET() {
     engine: s.engine,
     state: s.vox.state,
     error: s.vox.error ?? null,
-    voice: s.engine ? 'VoxCPM2' : null,
+    voice: s.engine ? engineLabel(s.engine) : null,
   })
 }
 

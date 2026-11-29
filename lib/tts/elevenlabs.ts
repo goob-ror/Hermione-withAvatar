@@ -74,11 +74,17 @@ export function saveElevenConfig(patch: Partial<ElevenConfig>): ElevenConfig {
   return { ...next, apiKey: next.apiKey || (process.env.ELEVENLABS_API_KEY?.trim() ?? undefined) }
 }
 
-/** Does this kind of line go to ElevenLabs under the chosen setting? */
-export function wantsEleven(cfg: ElevenConfig, kind?: LineKind): boolean {
+/**
+ * Does this kind of line go to ElevenLabs under the chosen setting?
+ * "summaries": summaries and questions. Without a local voice (the
+ * ElevenLabs-only install) greetings and Read aloud go too — there is nothing
+ * else to speak them; thinking lines stay silent so the month lasts.
+ */
+export function wantsEleven(cfg: ElevenConfig, kind?: LineKind, localVoice = true): boolean {
   if (!cfg.apiKey || !cfg.voiceId || cfg.use === 'off') return false
   if (cfg.use === 'all') return true
-  return kind === 'summary' || kind === 'question'
+  if (kind === 'summary' || kind === 'question') return true
+  return !localVoice && (kind === 'greeting' || kind === 'read')
 }
 
 /* ------------------------------------------------------------------ */
@@ -148,10 +154,10 @@ const cacheFile = (cfg: ElevenConfig, line: string, lang: VoiceLang) =>
  */
 export async function elevenStream(
   line: string,
-  opts: { kind?: LineKind; lang: VoiceLang; signal?: AbortSignal; cfg?: ElevenConfig },
+  opts: { kind?: LineKind; lang: VoiceLang; signal?: AbortSignal; cfg?: ElevenConfig; localVoice?: boolean },
 ): Promise<{ body: ReadableStream<Uint8Array>; sampleRate: number; cached: boolean } | null> {
   const cfg = opts.cfg ?? loadElevenConfig()
-  if (!wantsEleven(cfg, opts.kind)) return null
+  if (!wantsEleven(cfg, opts.kind, opts.localVoice ?? true)) return null
 
   // Said before: free.
   const cached = cacheFile(cfg, line, opts.lang)

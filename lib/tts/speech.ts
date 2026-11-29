@@ -1,7 +1,7 @@
 import { cleanForSpeech } from './audio'
 import { addressAsSir, expressionsEnabled, expressive, sanitizeTags, stripTags, upbeat } from './expression'
 import { voxHealth, voxInstalled, voxSpeak, voxStream, type VoxHealth } from './voxcpm'
-import { elevenStream, type LineKind } from './elevenlabs'
+import { elevenStream, loadElevenConfig, wantsEleven, type LineKind } from './elevenlabs'
 import type { VoiceLang } from './language'
 
 /**
@@ -21,7 +21,7 @@ import type { VoiceLang } from './language'
  * is available" and the browser falls back to its own speech.
  */
 
-export type Engine = 'voxcpm'
+export type Engine = 'voxcpm' | 'elevenlabs'
 
 export interface Speech {
   wav: Buffer
@@ -31,11 +31,17 @@ export interface Speech {
 const LIVE_WAIT_MS = 40_000
 const CLIP_WAIT_MS = 120_000
 
-export const engineLabel = (_e: Engine = 'voxcpm') => 'VoxCPM2'
+export const engineLabel = (e: Engine = 'voxcpm') => (e === 'elevenlabs' ? 'ElevenLabs' : 'VoxCPM2')
 
+/**
+ * Which voice can speak right now: her local voice when it's loaded, else
+ * ElevenLabs when it's set up (the ElevenLabs-only install has no local voice).
+ */
 export async function speechStatus(): Promise<{ engine: Engine | null; vox: VoxHealth }> {
   const vox = await voxHealth()
-  return { engine: vox.state === 'ready' ? 'voxcpm' : null, vox }
+  if (vox.state === 'ready') return { engine: 'voxcpm', vox }
+  if (wantsEleven(loadElevenConfig(), 'summary', !voxInstalled())) return { engine: 'elevenlabs', vox }
+  return { engine: null, vox }
 }
 
 const why = (h: { state: string; error?: string }) =>
@@ -96,7 +102,7 @@ export async function speakStream(
 ): Promise<{ body: ReadableStream<Uint8Array>; sampleRate: number; engine: 'voxcpm' | 'elevenlabs' }> {
   const { line, lang, style } = prepareLine(text, opts)
   if (opts.purpose !== 'clip') {
-    const cloud = await elevenStream(line, { kind: opts.kind, lang, signal: opts.signal })
+    const cloud = await elevenStream(line, { kind: opts.kind, lang, signal: opts.signal, localVoice: voxInstalled() })
     if (cloud) return { body: cloud.body, sampleRate: cloud.sampleRate, engine: 'elevenlabs' }
   }
   if (!voxInstalled()) throw new Error('no voice is available (VoxCPM2 is not installed in tools/voxcpm)')

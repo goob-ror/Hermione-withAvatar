@@ -136,3 +136,26 @@ describe('settings', () => {
     expect(el.loadElevenConfig().apiKey).toBeUndefined()
   })
 })
+
+describe('ElevenLabs-only install (no local voice)', () => {
+  it('greetings and Read aloud go to ElevenLabs too; thinking lines stay silent', () => {
+    const cfg = el.loadElevenConfig()
+    expect(el.wantsEleven(cfg, 'greeting', false)).toBe(true)
+    expect(el.wantsEleven(cfg, 'read', false)).toBe(true)
+    expect(el.wantsEleven(cfg, 'thinking', false)).toBe(false)
+    // With a local voice they stay local.
+    expect(el.wantsEleven(cfg, 'greeting', true)).toBe(false)
+  })
+
+  it('reports ElevenLabs as her voice when VoxCPM2 is not installed', async () => {
+    const { mkdtempSync } = await import('fs')
+    process.env.HERMIONE_VOICE_HOME = mkdtempSync(path.join(tmpdir(), 'hermione-novoice-'))
+    vi.resetModules()
+    const speech = await import('@/lib/tts/speech')
+    const status = await speech.speechStatus()
+    expect(status.vox.state).toBe('off')
+    expect(status.engine).toBe('elevenlabs')
+    expect(speech.engineLabel(status.engine!)).toBe('ElevenLabs')
+    delete process.env.HERMIONE_VOICE_HOME
+  })
+})
