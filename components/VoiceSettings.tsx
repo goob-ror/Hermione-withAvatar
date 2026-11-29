@@ -44,10 +44,18 @@ export function VoiceSettings() {
   const audio = useRef<HTMLAudioElement | null>(null)
   const root = useRef<HTMLDivElement>(null)
 
+  /** Her local voice: 'off' = not installed or turned off (HERMIONE_VOXCPM=off). */
+  const [localState, setLocalState] = useState<string | null>(null)
+
   const load = useCallback(async (fresh = false) => {
     try {
-      const r = await fetch(`/api/voice/elevenlabs${fresh ? '?fresh=1' : ''}`, { cache: 'no-store' })
+      const [r, t] = await Promise.all([
+        fetch(`/api/voice/elevenlabs${fresh ? '?fresh=1' : ''}`, { cache: 'no-store' }),
+        fetch('/api/tts', { cache: 'no-store' }).catch(() => null),
+      ])
       if (r.ok) setS(await r.json())
+      const d = t?.ok ? await t.json() : null
+      setLocalState(d?.state ?? 'off')
     } catch {
       /* keep what we have */
     }
@@ -149,10 +157,17 @@ export function VoiceSettings() {
               <X className="size-3.5" />
             </button>
           </div>
-          <p className="vs-note">
-            Her own voice (VoxCPM2) runs on this PC. ElevenLabs is optional: one account, used only for the lines you pick below,
-            back to her own voice when the month&apos;s characters run low.
-          </p>
+          {localState === 'off' ? (
+            <p className="vs-note">
+              Her local voice (VoxCPM2) is off on this PC, so ElevenLabs is her voice: summaries, questions, greetings and Read
+              aloud (choose <em>Everything</em> to hear her thinking lines too). Without a key she uses the browser&apos;s voice.
+            </p>
+          ) : (
+            <p className="vs-note">
+              Her own voice (VoxCPM2) runs on this PC. ElevenLabs is optional: one account, used only for the lines you pick below,
+              back to her own voice when the month&apos;s characters run low.
+            </p>
+          )}
 
           <label className="vs-label">ElevenLabs API key</label>
           {s?.keySet ? (

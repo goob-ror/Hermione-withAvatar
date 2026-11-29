@@ -10,7 +10,8 @@ You describe the document as JSON; a tested script builds it. Don't write python
 ## Steps
 
 1. **Plan.** Who reads it and why? Pick: cover or not, contents (for 3+ sections), header/footer text, page size (A4 unless the operator is in the US: Letter). Ask with `ask_user` only if something important is unclear (audience, length, language).
-2. **Write the spec** with `fs_write` as a `.json` file in the folder where the document should end up (e.g. `reports/q4-report.json`). Read the format first: `skill_read documents SPEC.md`. Keep the writing real and specific — no filler, no lorem ipsum. Put images you need next to the spec.
+2. **Write the spec** with `fs_write` as a `.json` file in the folder where the document should end up (e.g. `reports/q4-report.json`). Read the format first: `skill_read documents SPEC.md`. Put images you need next to the spec.
+   **Facts only.** Every name, number, version, URL, command, date and requirement must come from the operator, the files you read, or sources you checked. Never invent them to fill a section — no made-up version numbers, websites, CLI commands or system requirements. If you don't know something, leave it out or write it as a clearly marked placeholder (`[TBD: …]`) and say so when you hand it over. No filler, no lorem ipsum.
 3. **Build it** with `shell_run`:
    `node {{SKILL_DIR}}/make-document.mjs <path to spec.json>`
    It writes `<name>.docx`, `<name>.pdf` (through Microsoft Word) and `<name>-preview/` (page-01.png … and sheet.png), and prints a JSON report: files, page count, the outline with the page each heading landed on, and warnings.
