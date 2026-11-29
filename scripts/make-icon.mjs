@@ -15,7 +15,41 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const svg = readFileSync(path.join(root, 'electron', 'icon-art.svg'))
 const render = (size) => sharp(svg, { density: Math.max(72, (size / 512) * 144) }).resize(size, size).png().toBuffer()
 
-/** An .ico holding PNG images (supported since Windows Vista). */
+/**
+ * A classic 32-bit BMP icon frame (BITMAPINFOHEADER + bottom-up BGRA + AND mask).
+ * Windows only reads PNG frames reliably at 256 px; smaller sizes must be BMP or
+ * parts of the shell (and GDI+) show noise or keep an old cached icon.
+ */
+async function bmpFrame(size) {
+  const { data } = await sharp(svg, { density: Math.max(72, (size / 512) * 144) })
+    .resize(size, size)
+    .ensureAlpha()
+    .raw()
+    .toBuffer({ resolveWithObject: true })
+  const header = Buffer.alloc(40)
+  header.writeUInt32LE(40, 0) // biSize
+  header.writeInt32LE(size, 4) // width
+  header.writeInt32LE(size * 2, 8) // height: colour + mask
+  header.writeUInt16LE(1, 12) // planes
+  header.writeUInt16LE(32, 14) // bits per pixel
+  const pixels = Buffer.alloc(size * size * 4)
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const src = (y * size + x) * 4
+      const dst = ((size - 1 - y) * size + x) * 4 // bottom-up
+      pixels[dst] = data[src + 2] // B
+      pixels[dst + 1] = data[src + 1] // G
+      pixels[dst + 2] = data[src] // R
+      pixels[dst + 3] = data[src + 3] // A
+    }
+  }
+  const maskRow = Math.ceil(size / 32) * 4
+  const mask = Buffer.alloc(maskRow * size) // all 0: alpha decides transparency
+  header.writeUInt32LE(pixels.length + mask.length, 20) // biSizeImage
+  return Buffer.concat([header, pixels, mask])
+}
+
+/** An .ico: BMP frames below 256 px, PNG at 256 px. */
 function ico(images) {
   const header = Buffer.alloc(6)
   header.writeUInt16LE(0, 0)
@@ -38,6 +72,9 @@ function ico(images) {
 
 writeFileSync(path.join(root, 'electron', 'icon.png'), await render(512))
 const sizes = [16, 32, 48, 256]
-writeFileSync(path.join(root, 'public', 'hermione.ico'), ico(await Promise.all(sizes.map(async (size) => ({ size, png: await render(size) })))))
+writeFileSync(
+  path.join(root, 'public', 'hermione.ico'),
+  ico(await Promise.all(sizes.map(async (size) => ({ size, png: size >= 256 ? await render(size) : await bmpFrame(size) })))),
+)
 writeFileSync(path.join(root, 'public', 'apple-icon.png'), await render(180))
 console.log('icon: electron/icon.png, public/hermione.ico, public/apple-icon.png')
