@@ -58,7 +58,7 @@ export interface ProviderPublic {
  *   judge  — reviews risky actions in the "Auto" permission mode (lib/agent/judge.ts)
  * Absent = automatic; `off` = that helper is not used.
  */
-export const HELPER_ROLES = ['voice', 'worker', 'judge'] as const
+export const HELPER_ROLES = ['voice', 'worker', 'judge', 'autocomplete'] as const
 export type HelperRole = (typeof HELPER_ROLES)[number]
 export type HelperSetting = { providerId: string; model: string } | { off: true }
 /** @deprecated the voice helper's setting; use HelperSetting */

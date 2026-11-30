@@ -438,7 +438,7 @@ export function ModelManagerModal({
                   required
                   value={newModelName}
                   onChange={(e) => setNewModelName(e.target.value)}
-                  placeholder="e.g. qwen3.5-9b"
+                  placeholder="e.g. LLM Model"
                   className="w-full bg-[#151416] border border-[#2a292d] focus:border-[#c5a871] rounded-lg px-3 py-2 text-xs text-white placeholder-zinc-600 outline-none font-mono"
                 />
               </div>

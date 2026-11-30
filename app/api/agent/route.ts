@@ -16,6 +16,7 @@ import { z } from 'zod'
 import { id, Mode, parseBody, ThinkingEffort } from '@/lib/http/validate'
 import { DATA_URL, MAX_IMAGES, saveImage } from '@/lib/agent/images'
 import { splitMessage } from '@/lib/attachments'
+import { EditorContextSchema, editorNote } from '@/lib/editor/context'
 
 /**
  * GET /api/agent — health of the ACTIVE provider plus its model list.
@@ -73,6 +74,8 @@ const AgentBody = z.object({
   providerId: id().optional(),
   mode: Mode.optional(),
   retry: z.boolean().optional(),
+  /** The code editor's file, cursor and selection (when it is open). */
+  editor: EditorContextSchema.optional(),
 }).refine((b) => b.message.trim().length > 0 || !!b.images?.length, { message: 'message is required', path: ['message'] })
 
 export async function POST(req: NextRequest) {
@@ -130,6 +133,7 @@ export async function POST(req: NextRequest) {
     const notes = [
       ...(switched ? [`[The app switched this session's project folder to ${session.workspace}.]`] : []),
       ...mention.problems.map((p) => `[The app could not use an @ folder: ${p}.]`),
+      ...(body.editor ? [editorNote(body.editor)] : []),
     ]
     session.messages.push({
       role: 'user',

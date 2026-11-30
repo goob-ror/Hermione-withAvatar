@@ -9,6 +9,8 @@ import { activeProviderId, getProvider, helperSetting, listProviders, type Helpe
  *   voice  — writes her spoken lines            default: Gemini 3.1 Flash Lite
  *   worker — read-only research sub-agents       default: Claude Haiku 4.5 (any provider that lists it)
  *   judge  — reviews risky actions in Auto mode  default: Claude Haiku 4.5
+ *   autocomplete — ghost-text code suggestions in the editor  default: Claude Haiku 4.5
+ *                  (any cloud model now; a local one, e.g. Ollama, later — same setting)
  *
  * Each role: the saved choice (Helper models menu → providers.json "helpers"),
  * else HERMIONE_<ROLE>_MODEL (+ HERMIONE_<ROLE>_PROVIDER), else the default.
