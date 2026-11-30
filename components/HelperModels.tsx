@@ -11,7 +11,7 @@ interface Group {
   models: { id: string }[]
 }
 
-type Role = 'voice' | 'worker' | 'judge'
+type Role = 'voice' | 'worker' | 'judge' | 'autocomplete'
 interface Link {
   providerId: string
   model: string
@@ -27,6 +27,7 @@ const ROLES: { role: Role; title: string; hint: string }[] = [
   { role: 'worker', title: 'Workers', hint: 'Read-only research sub-agents she delegates to (up to 4 at once).' },
   { role: 'judge', title: 'Judge', hint: 'Reviews risky actions when permissions are on Auto.' },
   { role: 'voice', title: 'Voice', hint: 'Writes her greetings, summaries and thinking lines.' },
+  { role: 'autocomplete', title: 'Autocomplete', hint: 'Grey suggestions as you type in the code editor. Pick a fast model (cloud now, local later).' },
 ]
 
 /**
