@@ -40,6 +40,7 @@ import { VideoCard, type VideoInfo } from '@/components/VideoCard'
 import { ChangesCard, type ChangesData } from '@/components/ChangesCard'
 import { Live2DAvatar } from '@/components/Live2DAvatar'
 import { initLive2DPreloader } from '@/lib/live2d/preloader'
+import { toggleSessionPin, sortSessions } from '@/lib/client/session-helpers'
 import {
   getCachedProviders,
   setCachedProviders,
@@ -61,6 +62,7 @@ import { ModeSwitcher, ForgeIcon, type AppMode } from '@/components/ModeSwitcher
 import { BrowserSettings } from '@/components/BrowserSettings'
 import { ChatMarkdown } from '@/components/ChatMarkdown'
 import { LivePreview } from '@/components/LivePreview'
+import { CodeMode } from '@/components/CodeMode'
 import { ReplyActions, type Rating } from '@/components/ReplyActions'
 import { QuestionCard, type QuestionData } from '@/components/QuestionCard'
 import { TokenCounter, EMPTY_USAGE, type UsageSum } from '@/components/TokenCounter'
@@ -427,6 +429,7 @@ export default function Page() {
     title: string
     updatedAt: number
     messageCount: number
+    pinned?: boolean
   }>>([])
   const [isLoadingSessions, setIsLoadingSessions] = useState(false)
 
@@ -563,13 +566,6 @@ export default function Page() {
   const [previewUrl, setPreviewUrl] = useState('')
   /** A document open in the preview panel (replaces the web preview until closed). */
   const [previewDoc, setPreviewDoc] = useState<DocInfo | null>(null)
-  /** The code editor open in the preview panel (takes it over until closed). */
-  const [codeOpen, setCodeOpen] = useState(false)
-  /** What you're looking at in the editor: sent with your next message. */
-  const editorContextRef = useRef<EditorContext | null>(null)
-  const onEditorContext = useCallback((c: EditorContext | null) => {
-    editorContextRef.current = c
-  }, [])
   const [previewTitle, setPreviewTitle] = useState('')
   const [previewKey, setPreviewKey] = useState(0)
   const [previewError, setPreviewError] = useState('')
@@ -1392,7 +1388,6 @@ export default function Page() {
         sessionId,
         model: activeModel,
         message: userText,
-        ...(codeOpen && editorContextRef.current ? { editor: editorContextRef.current } : {}),
         ...(images.length ? { images } : {}),
         thinkingEffort,
         providerId: activeProviderId || undefined,
@@ -1538,6 +1533,10 @@ export default function Page() {
   const switchMode = (next: AppMode) => {
     if (next === appMode || isStreaming) return
     setAppMode(next)
+    // Disable preview by default in Code mode (only shows when project is running)
+    if (next === 'code') {
+      setPreview(false)
+    }
     startNewSession()
   }
 
@@ -1552,6 +1551,18 @@ export default function Page() {
     
     // Load messages from that session
     await loadSessionMessages(sessionIdToResume)
+  }
+
+  const handlePinSession = async (sessionId: string, e: React.MouseEvent) => {
+    e.stopPropagation() // Don't trigger resumeSession
+    const pinned = await toggleSessionPin(sessionId)
+    
+    // Update local state
+    setRecentSessions(prev => 
+      sortSessions(prev.map(s => 
+        s.id === sessionId ? { ...s, pinned } : s
+      ))
+    )
   }
 
   const formatTime = (timestamp: number): string => {
@@ -1790,21 +1801,6 @@ export default function Page() {
             Browser
           </button>
           <button
-            onClick={() => {
-              const next = !codeOpen
-              setCodeOpen(next)
-              if (next) {
-                setPreview(true)
-                // Room to code: at least ~55% of the window.
-                setPreviewWidth((w) => clampWidth(Math.max(w, Math.round(window.innerWidth * 0.55))))
-              }
-            }}
-            className={`text-[11px] font-mono border px-2 py-1 rounded bg-[#131214] ${codeOpen ? 'text-[#e7c78d] border-[#6b5a3a]' : 'text-zinc-400 hover:text-[#d2b278] border-[#29272b]'}`}
-            title="Code editor: the project's files, with Hermione beside you"
-          >
-            Code
-          </button>
-          <button
             onClick={() => setIsTerminalOpen((v) => !v)}
             className="text-[11px] font-mono text-zinc-400 hover:text-[#d2b278] border border-[#29272b] px-2 py-1 rounded bg-[#131214]"
             title="The shell you and the agent share"
@@ -1845,7 +1841,7 @@ export default function Page() {
         <aside className="sidebar">
           <button className="new-session" onClick={startNewSession}>
             {appMode === 'forge' ? <ForgeIcon className="size-4 text-[#f0956f]" /> : <Plus className="size-4" />}
-            {appMode === 'forge' ? 'New project' : 'New session'} <span>⌘ N</span>
+            {appMode === 'forge' ? 'New project' : appMode === 'code' ? 'New session' : 'New session'} <span>⌘ N</span>
           </button>
 
           <div className="sidebar-section">
@@ -1879,12 +1875,13 @@ export default function Page() {
             {recentSessions.length > 0 && (
               <div className="recent-sessions">
                 <span className="text-[10px] text-zinc-500 px-2 py-1 font-mono">History</span>
-                {recentSessions.map((s) => (
+                {sortSessions(recentSessions).map((s) => (
                   <button
                     key={s.id}
                     onClick={() => resumeSession(s.id)}
-                    className={`session ${s.id === sessionId ? 'active' : ''}`}
-                    title={`${s.messageCount} messages`}
+                    onContextMenu={(e) => handlePinSession(s.id, e)}
+                    className={`session ${s.id === sessionId ? 'active' : ''} ${s.pinned ? 'pinned' : ''}`}
+                    title={`${s.messageCount} messages${s.pinned ? ' • Pinned' : ''}`}
                   >
                     <span className="session-dot" />
                     <span className="session-title">{s.title}</span>
@@ -1896,21 +1893,39 @@ export default function Page() {
           </div>
 
           {/* Tool Legend */}
-          <div className="sidebar-footer">
-            <span className="version">Hermione v0.6.0</span>
-            <span className="legend-item">
-              <i className="legend-swatch shell" /> Files &amp; shell
-            </span>
-            <span className="legend-item">
-              <i className="legend-swatch browse" /> Browse &amp; research
-            </span>
-            <span className="legend-item">
-              <i className="legend-swatch inspect" /> Site inspection
-            </span>
-          </div>
         </aside>
 
-        {/* Chat / Transcript Column */}
+        {/* Main content area: Chat column or Code mode */}
+        {appMode === 'code' ? (
+          <CodeMode
+            sessionId={sessionId}
+            companionState={companionState}
+            onSendMessage={(text, context) => {
+              // TODO: integrate with existing sendMessage, passing editor context
+              console.log('Code mode message:', text, context)
+            }}
+            onOpenFolder={async () => {
+              try {
+                // @ts-ignore - showDirectoryPicker is experimental
+                const handle = await window.showDirectoryPicker()
+                console.log('Selected folder:', handle.name)
+                // TODO: Set as project workspace
+              } catch (err) {
+                console.log('Folder picker cancelled or failed:', err)
+              }
+            }}
+            onOpenFile={async () => {
+              try {
+                // @ts-ignore - showOpenFilePicker is experimental
+                const [handle] = await window.showOpenFilePicker({ multiple: false })
+                console.log('Selected file:', handle.name)
+                // TODO: Open file in editor
+              } catch (err) {
+                console.log('File picker cancelled or failed:', err)
+              }
+            }}
+          />
+        ) : (
         <section className="chat-column">
           <div className="absolute inset-0 z-1 overflow-hidden pointer-events-none">
             <ParticleNetwork particleColor="#80a9c1" lineColor="#80a9c1" particleCount={70} maxDistance={130} speed={0.3} />
@@ -2241,6 +2256,7 @@ export default function Page() {
             </div>
           </div>
         </section>
+        )}
 
         {/* Preview panel — a real page in a same-origin iframe the agent can drive */}
         {preview && (
@@ -2257,10 +2273,7 @@ export default function Page() {
               onPointerCancel={endResize}
               onDoubleClick={resetWidth}
             />
-            {codeOpen ? (
-              /* The code editor: the session's project files. */
-              <CodeEditor sessionId={sessionId} onContext={onEditorContext} onClose={() => setCodeOpen(false)} />
-            ) : previewDoc ? (
+            {previewDoc ? (
               /* A document she made: its PDF replaces the web preview until you go back. */
               <DocumentViewer doc={previewDoc} sessionId={sessionId} onClose={() => setPreviewDoc(null)} />
             ) : liveAvailable ? (

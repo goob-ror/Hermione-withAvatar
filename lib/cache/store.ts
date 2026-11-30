@@ -38,8 +38,8 @@ export interface UIStateCacheData {
   preview: boolean
   activeModel: string
   companionState: 'idle' | 'focused' | 'alert'
-  /** Last workspace mode (Chat / Content Forge). */
-  appMode?: 'chat' | 'forge'
+  /** Last workspace mode (Chat / Code / Content Forge). */
+  appMode?: 'chat' | 'code' | 'forge'
 }
 
 export interface PreferencesCacheData {

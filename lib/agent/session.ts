@@ -1,6 +1,7 @@
 import type { ChatMessage, ToolCall } from './types'
 import { splitMessage } from '@/lib/attachments'
 import { loadSession as loadSessionFromDisk, saveSession as saveSessionToDisk, type SessionData, type SessionMessage } from '@/lib/storage/sessions'
+import { generateSessionTitle } from './session-title'
 
 export type SessionMode = 'chat' | 'forge'
 
@@ -33,6 +34,14 @@ export interface Session {
   workspace?: string
   updatedAt: number
   createdAt: number
+  /** Auto-verification settings */
+  autoVerifySettings?: {
+    enabled: boolean
+    mode: 'full' | 'quick'
+    askFirst: boolean
+    devCommand?: string
+    port?: number
+  }
 }
 
 /**
@@ -238,7 +247,7 @@ function sessionToStored(session: Session): SessionData {
     createdAt: session.createdAt || now,
     updatedAt: session.updatedAt,
     ...(session.workspace ? { workspace: session.workspace } : {}),
-    title: firstUserMessage || (session.mode === 'forge' ? 'New forge project' : 'New conversation'),
+    title: generateSessionTitle(firstUserMessage || '', session.mode),
     messages,
     providerId: session.providerId,
     mode: session.mode,

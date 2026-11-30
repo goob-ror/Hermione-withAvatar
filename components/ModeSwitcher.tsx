@@ -3,7 +3,7 @@
 import type { SVGProps } from 'react'
 import { Brain, Blocks } from 'lucide-react'
 
-export type AppMode = 'chat' | 'forge'
+export type AppMode = 'chat' | 'forge' | 'code'
 
 /**
  * Content Forge mark: a vertical (9:16) video frame with a play button and a
@@ -58,8 +58,31 @@ export function ChatIcon({ className, ...props }: SVGProps<SVGSVGElement>) {
   )
 }
 
+/** Code mark: a code bracket with a cursor, matching the other icons' weight. */
+export function CodeIcon({ className, ...props }: SVGProps<SVGSVGElement>) {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={1.75}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+      className={className}
+      {...props}
+    >
+      {/* code brackets */}
+      <path d="M16 18l6-6-6-6M8 6l-6 6 6 6" />
+      {/* cursor */}
+      <path d="M12 4v16" strokeWidth={2.4} />
+    </svg>
+  )
+}
+
 const MODES: { id: AppMode; label: string; hint: string; Icon: typeof ForgeIcon }[] = [
   { id: 'chat', label: 'Chat', hint: 'General assistant — files, shell, research', Icon: ChatIcon },
+  { id: 'code', label: 'Code', hint: 'Edit files with Monaco, chat about your code', Icon: CodeIcon },
   { id: 'forge', label: 'Content Forge', hint: 'Find viral topics and turn them into clips', Icon: ForgeIcon },
 ]
 
@@ -92,7 +115,7 @@ export function ModeSwitcher({
     >
       {MODES.map(({ id, label, hint, Icon }) => {
         const active = mode === id && !memoryOpen && !capsOpen
-        const accent = id === 'forge' ? 'text-[#f0956f]' : 'text-[#d2b278]'
+        const accent = id === 'forge' ? 'text-[#f0956f]' : id === 'code' ? 'text-[#7ec5d6]' : 'text-[#d2b278]'
         return (
           <button
             key={id}

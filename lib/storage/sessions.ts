@@ -33,6 +33,7 @@ export interface SessionData {
   createdAt: number
   updatedAt: number
   title: string
+  pinned?: boolean
   messages: SessionMessage[]
   providerId?: string
   /** Which flow the session belongs to. Missing on older files = 'chat'. */
@@ -240,4 +241,18 @@ export function updateConversationStats(messageCount: number): void {
   profile.conversationCount += 1
   profile.totalMessages += messageCount
   saveAgentProfile(profile)
+}
+
+/**
+ * Toggle pin status of a session.
+ * Pinned sessions appear at the top of the list.
+ */
+export function togglePinSession(sessionId: string): boolean {
+  const session = loadSession(sessionId)
+  if (!session) return false
+  
+  session.pinned = !session.pinned
+  session.updatedAt = Date.now()
+  saveSession(session)
+  return session.pinned
 }
