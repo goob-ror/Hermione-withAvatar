@@ -5,7 +5,9 @@ import Editor, { loader, type OnMount } from '@monaco-editor/react'
 import { ChevronDown, ChevronRight, File, FolderClosed, FolderOpen, RefreshCw, RotateCcw, Save, X } from 'lucide-react'
 
 // Monaco from the installed package (/api/monaco), never a CDN: works offline.
-loader.config({ paths: { vs: '/api/monaco/vs' } })
+// The address must be absolute: Monaco's language workers (TypeScript, JSON …)
+// fetch their files from inside a worker, where "/api/…" can't be resolved.
+if (typeof window !== 'undefined') loader.config({ paths: { vs: `${window.location.origin}/api/monaco/vs` } })
 
 /** What the chat gets to know about the editor (sent with your next message). */
 export interface EditorContext {
@@ -186,6 +188,9 @@ export function CodeEditor({ sessionId, onContext, onClose }: { sessionId: strin
     if (t && t.value !== t.saved && !window.confirm(`${path} has unsaved changes. Close it anyway?`)) return
     const rest = tabsRef.current.filter((x) => x.path !== path)
     setTabs(rest)
+    // Free the closed file's editor model (models are kept per tab while open).
+    const mon = (window as any).monaco
+    mon?.editor.getModel(mon.Uri.parse(path))?.dispose()
     if (activeRef.current === path) setActive(rest.length ? rest[rest.length - 1].path : null)
   }
 
@@ -305,8 +310,11 @@ export function CodeEditor({ sessionId, onContext, onClose }: { sessionId: strin
           )}
           {tab ? (
             <Editor
-              key={tab.path}
+              // One model per file (by path), kept while switching tabs: each tab
+              // keeps its own undo history, cursor and scroll position.
               path={tab.path}
+              keepCurrentModel
+              saveViewState
               language={tab.language}
               value={tab.value}
               theme="hermione"
