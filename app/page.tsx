@@ -35,6 +35,7 @@ import { ThinkingTrace, type TraceStep } from '@/components/ThinkingTrace'
 import { PlanCard, type PlanItem } from '@/components/PlanCard'
 import { ClipCard, type ClipData } from '@/components/ClipCard'
 import { DocumentCard, DocumentViewer, type DocInfo } from '@/components/DocumentCard'
+import { CodeEditor, type EditorContext } from '@/components/CodeEditor'
 import { VideoCard, type VideoInfo } from '@/components/VideoCard'
 import { ChangesCard, type ChangesData } from '@/components/ChangesCard'
 import { Live2DAvatar } from '@/components/Live2DAvatar'
@@ -562,6 +563,13 @@ export default function Page() {
   const [previewUrl, setPreviewUrl] = useState('')
   /** A document open in the preview panel (replaces the web preview until closed). */
   const [previewDoc, setPreviewDoc] = useState<DocInfo | null>(null)
+  /** The code editor open in the preview panel (takes it over until closed). */
+  const [codeOpen, setCodeOpen] = useState(false)
+  /** What you're looking at in the editor: sent with your next message. */
+  const editorContextRef = useRef<EditorContext | null>(null)
+  const onEditorContext = useCallback((c: EditorContext | null) => {
+    editorContextRef.current = c
+  }, [])
   const [previewTitle, setPreviewTitle] = useState('')
   const [previewKey, setPreviewKey] = useState(0)
   const [previewError, setPreviewError] = useState('')
@@ -1384,6 +1392,7 @@ export default function Page() {
         sessionId,
         model: activeModel,
         message: userText,
+        ...(codeOpen && editorContextRef.current ? { editor: editorContextRef.current } : {}),
         ...(images.length ? { images } : {}),
         thinkingEffort,
         providerId: activeProviderId || undefined,
@@ -1779,6 +1788,21 @@ export default function Page() {
             title="Chrome profile Hermione searches through"
           >
             Browser
+          </button>
+          <button
+            onClick={() => {
+              const next = !codeOpen
+              setCodeOpen(next)
+              if (next) {
+                setPreview(true)
+                // Room to code: at least ~55% of the window.
+                setPreviewWidth((w) => clampWidth(Math.max(w, Math.round(window.innerWidth * 0.55))))
+              }
+            }}
+            className={`text-[11px] font-mono border px-2 py-1 rounded bg-[#131214] ${codeOpen ? 'text-[#e7c78d] border-[#6b5a3a]' : 'text-zinc-400 hover:text-[#d2b278] border-[#29272b]'}`}
+            title="Code editor: the project's files, with Hermione beside you"
+          >
+            Code
           </button>
           <button
             onClick={() => setIsTerminalOpen((v) => !v)}
@@ -2233,7 +2257,10 @@ export default function Page() {
               onPointerCancel={endResize}
               onDoubleClick={resetWidth}
             />
-            {previewDoc ? (
+            {codeOpen ? (
+              /* The code editor: the session's project files. */
+              <CodeEditor sessionId={sessionId} onContext={onEditorContext} onClose={() => setCodeOpen(false)} />
+            ) : previewDoc ? (
               /* A document she made: its PDF replaces the web preview until you go back. */
               <DocumentViewer doc={previewDoc} sessionId={sessionId} onClose={() => setPreviewDoc(null)} />
             ) : liveAvailable ? (

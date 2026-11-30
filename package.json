@@ -27,6 +27,7 @@
   "dependencies": {
     "@base-ui/react": "^1.5.0",
     "@modelcontextprotocol/sdk": "^1.32.2",
+    "@monaco-editor/react": "~4.7.0",
     "@vercel/analytics": "1.6.1",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
@@ -38,6 +39,7 @@
     "js-yaml": "^4.2.0",
     "live2dcubismcore": "^1.0.2",
     "lucide-react": "^1.16.0",
+    "monaco-editor": "~0.52.2",
     "mp4-muxer": "5.2.1",
     "next": "^16.4.3",
     "pixi-live2d-display": "^0.4.0",
