@@ -44,6 +44,7 @@ dist/
 .turbo/
 *.tsbuildinfo
 tsconfig.tsbuildinfo
+scratch/
 
 # ── Local model weights / TTS artifacts ────────────────────────────────────
 # Tailwind v4 scans non-ignored files as source, and these are huge.
